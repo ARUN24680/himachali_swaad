@@ -52,7 +52,7 @@ function Detail({ orderCode }: { orderCode: string }) {
         <StateMessage
           icon={<PackageSearch />}
           title="This order isn’t in your account"
-          description={`We couldn’t find ${orderCode} for the number you signed in with. If someone else placed it, track it with their phone number.`}
+          description={`We couldn’t find ${orderCode} for the account you signed in with. If someone else placed it, track it with the order code and their phone number.`}
           action={
             <>
               <Link href="/account/orders" className={buttonVariants()}>

@@ -6,6 +6,7 @@ import { vi } from 'vitest';
 import { buildApp, type AppDeps, type AuthConfig } from '../../src/app';
 import type { Db } from '../../src/config/db';
 import type { ErrorReporter } from '../../src/config/sentry';
+import { MockEmailOtpProvider } from '../../src/integrations/email/email-otp-provider';
 import { MockOtpProvider } from '../../src/integrations/sms/otp-provider';
 import { createLocalDiskStorage } from '../../src/integrations/storage/local-disk';
 import { createLocalPrivateStorage } from '../../src/integrations/storage/private';
@@ -26,14 +27,17 @@ export const fakeReporter = (): ErrorReporter & { capture: ReturnType<typeof vi.
   capture: vi.fn(() => 'evt_test_123'),
 });
 
-export function testAuthConfig(overrides: Partial<AuthConfig> = {}): AuthConfig & { otpProvider: MockOtpProvider } {
+export function testAuthConfig(
+  overrides: Partial<AuthConfig> = {},
+): AuthConfig & { otpProvider: MockOtpProvider; emailOtpProvider: MockEmailOtpProvider } {
   return {
     jwtSecret: TEST_JWT_SECRET,
     totpKey: randomBytes(32),
     otpProvider: new MockOtpProvider(),
+    emailOtpProvider: new MockEmailOtpProvider(),
     cookies: { secure: false, accessTtlSec: 900, refreshTtlSec: 30 * 24 * 3600 },
     ...overrides,
-  } as AuthConfig & { otpProvider: MockOtpProvider };
+  } as AuthConfig & { otpProvider: MockOtpProvider; emailOtpProvider: MockEmailOtpProvider };
 }
 
 export const TEST_API_URL = 'http://localhost:4000';

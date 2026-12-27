@@ -9,22 +9,22 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@pk/ui';
-import { ChevronDown, Loader2, LogOut, Package, UserRound } from 'lucide-react';
+import { Loader2, LogOut, Package, UserRound } from 'lucide-react';
 import Link from 'next/link';
 import { useSignOut } from '../hooks/useAuthMutations';
-import { useSession } from '../hooks/useSession';
+import { accountIdentity, accountInitial, useSession } from '../hooks/useSession';
 import { openSignIn } from '../store/account-ui.store';
 import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { useAccountUiStore } from '../store/account-ui.store';
 
 /**
- * The OTP sheet (forms, OTP input, phone validation) is fetched only when someone taps "Sign in",
+ * The sign-in sheet (e-mail form, code input, validation) is fetched only when someone taps "Sign in",
  * keeping it out of every page's first-load JS (Phase 4 Lighthouse budget).
  */
 const SignInDialog = dynamic(() => import('./SignInDialog').then((m) => m.SignInDialog), { ssr: false });
 
-/** Header account control: "Sign in" for guests, masked phone + "Sign out" when signed in. */
+/** Header account control: "Sign in" for guests; when signed in, an initial avatar opening "Signed in as" + "Sign out". */
 export function AccountMenu() {
   const session = useSession();
   const signOut = useSignOut();
@@ -43,22 +43,25 @@ export function AccountMenu() {
       />
     );
   } else if (session.data?.user) {
-    const phone = session.data.user.phoneMasked?.replace(/^\+91/, '+91 ') ?? 'Your account';
+    const identity = accountIdentity(session.data.user) ?? 'Your account';
+    const initial = accountInitial(session.data.user);
     control = (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" className="gap-2 px-3" aria-label={`Account menu, signed in as ${phone}`}>
-            <span className="grid size-7 place-items-center rounded-full bg-secondary text-secondary-foreground [&_svg]:size-4">
-              <UserRound aria-hidden="true" />
+          {/* Avatar only at every width (owner: minimal header) — the name lives in the open menu */}
+          <Button variant="ghost" size="icon" aria-label={`Account menu, signed in as ${identity}`}>
+            <span
+              aria-hidden="true"
+              className="grid size-7 place-items-center rounded-full bg-secondary text-sm font-semibold text-secondary-foreground [&_svg]:size-4"
+            >
+              {initial ?? <UserRound />}
             </span>
-            <span className="hidden tabular-nums sm:inline">{phone}</span>
-            <ChevronDown aria-hidden="true" className="text-muted-foreground" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent>
           <DropdownMenuLabel>
             <span className="block text-xs text-muted-foreground">Signed in as</span>
-            <span className="block font-medium text-foreground tabular-nums">{phone}</span>
+            <span className="block max-w-64 font-medium break-all text-foreground tabular-nums">{identity}</span>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuItem asChild>

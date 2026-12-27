@@ -1,5 +1,6 @@
 // Production build: bundle server + worker into dist/, inlining @pk/* workspace packages
 // (they ship TypeScript source) and keeping npm dependencies external (installed in the image).
+import { cpSync } from 'node:fs';
 import { build } from 'esbuild';
 
 await build({
@@ -22,3 +23,6 @@ await build({
     },
   ],
 });
+
+// Runtime file assets (e-mail logo, …) next to the bundles: dist/assets — see src/integrations/email/templates/assets.ts
+cpSync('assets', 'dist/assets', { recursive: true });

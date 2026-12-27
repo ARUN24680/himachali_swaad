@@ -4,7 +4,22 @@
  */
 export interface OtpProvider {
   readonly name: string;
+  /** True for `OTP_PROVIDER=disabled`: phone sign-in is switched off (D-66, until DLT). */
+  readonly disabled?: boolean;
   send(phone: string, code: string): Promise<void>;
+}
+
+/**
+ * `OTP_PROVIDER=disabled` (D-66): launch runs on e-mail OTP while TRAI DLT is pending. The phone
+ * OTP code path stays in place; /auth/otp/send answers 503 UPSTREAM_UNAVAILABLE without sending.
+ */
+export class DisabledOtpProvider implements OtpProvider {
+  readonly name = 'disabled';
+  readonly disabled = true;
+
+  async send(): Promise<void> {
+    throw new Error('phone OTP is disabled (OTP_PROVIDER=disabled)');
+  }
 }
 
 /** Dev/test provider. Keeps the last code per phone in memory (test hook); never used in production. */

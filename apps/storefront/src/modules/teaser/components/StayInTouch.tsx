@@ -3,6 +3,9 @@ import { seller } from '@/config/site';
 import { whatsappChatHref } from '@/lib/whatsapp';
 import { WaitlistForm } from './WaitlistForm';
 
+/** Prefill shared by every WhatsApp link on the teaser. */
+export const TEASER_WHATSAPP_MESSAGE = 'Hi! I saw the coming-soon page and would like to know when you open.';
+
 /**
  * The teaser's only conversion point (audit R-5): the waitlist form plus a WhatsApp chat button and an
  * e-mail link — each shown only when the channel is published (`NEXT_PUBLIC_SELLER_WHATSAPP` /
@@ -10,7 +13,7 @@ import { WaitlistForm } from './WaitlistForm';
  * message is deliberately neutral (D-61: no product words anywhere on this page).
  */
 export function StayInTouch() {
-  const wa = whatsappChatHref('Hi! I saw the coming-soon page and would like to know when you open.');
+  const wa = whatsappChatHref(TEASER_WHATSAPP_MESSAGE);
   const email = seller.email;
   const channelCls =
     'inline-flex min-h-12 items-center justify-center gap-2 rounded-md border border-secondary-foreground/25 bg-secondary-foreground/5 px-5 text-sm font-semibold text-secondary-foreground outline-none backdrop-blur-sm transition-colors hover:border-primary/60 hover:bg-secondary-foreground/10 focus-visible:ring-2 focus-visible:ring-primary';

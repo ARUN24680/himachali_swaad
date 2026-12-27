@@ -11,7 +11,7 @@ interface BrandLogoProps {
 
 const heightMap = {
   sm: 'h-7 w-auto',
-  md: 'h-9 w-auto md:h-10',
+  md: 'h-11 w-auto md:h-12', // header: 44px / 48px (+22% / +20%) inside the fixed 64px pill
   lg: 'h-12 w-auto md:h-14',
 };
 

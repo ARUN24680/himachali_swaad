@@ -20,6 +20,7 @@ import type { PaymentGateway } from './integrations/razorpay/gateway';
 import type { MockPaymentGateway } from './integrations/razorpay/mock';
 import type { LocalPrivateStorage, PrivateStorage } from './integrations/storage/private';
 import type { BullJobQueue, JobQueue } from './jobs/queues';
+import type { EmailOtpProvider } from './integrations/email/email-otp-provider';
 import type { OtpProvider } from './integrations/sms/otp-provider';
 import type { LocalDiskStorage } from './integrations/storage/local-disk';
 import type { ObjectStorage } from './integrations/storage/storage';
@@ -62,6 +63,7 @@ import { registerOriginCheck } from './plugins/csrf';
 import { createCommerceServices } from './services';
 import { registerErrorHandler } from './plugins/error-handler';
 import { registerSecurity } from './plugins/security';
+import { createOriginMatcher } from './utils/origin-policy';
 import { SERVER_ERRORS_KEY, WORKER_HEARTBEAT_KEY } from './modules/admin/ops-alerts.service';
 import { genRequestId } from './utils/request-id';
 
@@ -72,6 +74,8 @@ export interface AuthConfig {
   /** ADMIN API needs TOTP enrolled (always true in production, D-19). */
   adminTotpRequired?: boolean;
   otpProvider: OtpProvider;
+  /** Customer e-mail OTP delivery (D-66): mock in dev/test, SMTP (Gmail) in production. */
+  emailOtpProvider: EmailOtpProvider;
   /** Dev-only: STAFF phones allowed through the customer OTP flow (never set in production). */
   otpDevStaffBypassPhones?: readonly string[];
   /** Optional testing default OTP (e.g. 123456). If set, verification accepts this code. */
@@ -90,6 +94,11 @@ export interface AppDeps {
   redis: Redis;
   reporter: ErrorReporter;
   origins: string[];
+  /**
+   * Development only: also allow loopback / private-LAN origins (any port) for CORS + CSRF, so a
+   * changing Wi-Fi IP doesn't 403 browser mutations. server.ts sets it from DEV_ALLOW_LAN_ORIGINS.
+   */
+  allowLanOrigins?: boolean;
   auth: AuthConfig;
   /** Product images (D-11). */
   storage: ObjectStorage;
@@ -164,14 +173,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       .exec()
       .catch(() => undefined);
   });
+  const isAllowedOrigin = createOriginMatcher(deps.origins, {
+    allowPrivateNetwork: deps.allowLanOrigins === true && deps.production !== true,
+  });
   await registerSecurity(app, {
-    origins: deps.origins,
+    isAllowedOrigin,
     redis: deps.redis,
     rateLimitMax: deps.rateLimit?.max ?? 300,
     rateLimitWindowMs: deps.rateLimit?.windowMs ?? 60_000,
     production: deps.production ?? false,
   });
-  registerOriginCheck(app, deps.origins);
+  registerOriginCheck(app, isAllowedOrigin);
   await app.register(cookie);
 
   // ── Services (one instance per app) ──────────────────────────────────────
@@ -186,6 +198,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     logger: deps.logger,
     tokens,
     otpProvider: deps.auth.otpProvider,
+    emailOtpProvider: deps.auth.emailOtpProvider,
     otpPepper: deps.auth.jwtSecret,
     otpDevStaffBypassPhones: deps.auth.otpDevStaffBypassPhones ?? [],
     defaultOtp: deps.auth.defaultOtp,

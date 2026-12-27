@@ -1,5 +1,7 @@
 import {
   ChangePasswordRequestSchema,
+  EmailOtpSendRequestSchema,
+  EmailOtpVerifyRequestSchema,
   OtpSendRequestSchema,
   OtpVerifyRequestSchema,
   StaffLoginRequestSchema,
@@ -13,7 +15,10 @@ import type { AuthService } from './auth.service';
 
 const TEN_MIN = 10 * 60_000;
 
-/** /api/v1/auth — rate limits from architecture/02 §9 (per-phone OTP limits live in the service). */
+/**
+ * /api/v1/auth — rate limits from architecture/02 §9 (per-phone / per-e-mail OTP limits live in the
+ * service). E-mail OTP (D-66) has the same per-IP limits as phone OTP.
+ */
 export const authRoutes: FastifyPluginAsyncZod<{
   service: AuthService;
   guards: AuthGuards;
@@ -31,6 +36,16 @@ export const authRoutes: FastifyPluginAsyncZod<{
     '/otp/verify',
     { schema: { body: OtpVerifyRequestSchema }, config: { rateLimit: { max: 20, timeWindow: TEN_MIN } } },
     c.verifyOtp,
+  );
+  app.post(
+    '/email-otp/send',
+    { schema: { body: EmailOtpSendRequestSchema }, config: { rateLimit: { max: 10, timeWindow: TEN_MIN } } },
+    c.sendEmailOtp,
+  );
+  app.post(
+    '/email-otp/verify',
+    { schema: { body: EmailOtpVerifyRequestSchema }, config: { rateLimit: { max: 20, timeWindow: TEN_MIN } } },
+    c.verifyEmailOtp,
   );
   app.post(
     '/staff/login',

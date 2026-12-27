@@ -41,6 +41,7 @@ const randomPhoneDigits = () => `98${String(Math.floor(Math.random() * 1e8)).pad
 async function fillCheckout(page: Page) {
   await page.getByLabel('Full name').fill('Asha Thakur');
   await page.getByLabel('Mobile number').fill(randomPhoneDigits());
+  await page.getByRole('textbox', { name: /^Email/ }).fill('asha@example.com');
   await page.getByLabel('Pincode').fill('175101');
   await page.getByLabel('House no., building, street').fill('House 12, Akhara Bazaar');
   // City/state normally auto-fill from the PIN lookup; set them explicitly so CI never depends on India Post
@@ -59,6 +60,7 @@ test('cart → checkout → mock "Pay successfully" → /order/PK-XXXXXX confirm
   await visible(page, 'pay-button').click();
   await expect(page.getByText('Enter your full name')).toBeVisible();
   await expect(page.getByLabel('Full name')).toBeFocused();
+  await expect(page.getByText('Enter your email — we send your order confirmation and invoice there')).toBeVisible();
 
   await fillCheckout(page);
   await visible(page, 'pay-button').click();

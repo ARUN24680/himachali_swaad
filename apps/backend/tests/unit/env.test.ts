@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EnvValidationError, parseEnv } from '../../src/config/env';
+import { devLanOriginsEnabled, EnvValidationError, parseEnv } from '../../src/config/env';
 
 const valid = {
   DATABASE_URL: 'postgres://pk:pw@localhost:5433/pahadi_khatki',
@@ -130,6 +130,32 @@ describe('parseEnv', () => {
     ).toBe(10);
   });
 
+  it('DEV_ALLOW_LAN_ORIGINS: on by default in development only, never in test/production, refused =true in production', () => {
+    expect(devLanOriginsEnabled(parseEnv(valid))).toBe(true); // NODE_ENV defaults to development
+    expect(devLanOriginsEnabled(parseEnv({ ...valid, NODE_ENV: 'development', DEV_ALLOW_LAN_ORIGINS: 'false' }))).toBe(
+      false,
+    );
+    expect(devLanOriginsEnabled(parseEnv({ ...valid, NODE_ENV: 'test' }))).toBe(false);
+    expect(devLanOriginsEnabled(parseEnv({ ...valid, NODE_ENV: 'test', DEV_ALLOW_LAN_ORIGINS: 'true' }))).toBe(false);
+    expect(devLanOriginsEnabled({ NODE_ENV: 'production', DEV_ALLOW_LAN_ORIGINS: undefined })).toBe(false);
+    expect(devLanOriginsEnabled({ NODE_ENV: 'production', DEV_ALLOW_LAN_ORIGINS: 'true' })).toBe(false);
+    expect(() => parseEnv({ ...valid, DEV_ALLOW_LAN_ORIGINS: 'yes' })).toThrow(/DEV_ALLOW_LAN_ORIGINS/);
+
+    const prodIssues = (extra: Record<string, string>) => {
+      try {
+        parseEnv({ ...valid, NODE_ENV: 'production', ...extra });
+        return [];
+      } catch (err) {
+        return (err as EnvValidationError).issues;
+      }
+    };
+    expect(prodIssues({ DEV_ALLOW_LAN_ORIGINS: 'true' }).some((i) => i.startsWith('DEV_ALLOW_LAN_ORIGINS'))).toBe(true);
+    expect(prodIssues({ DEV_ALLOW_LAN_ORIGINS: 'false' }).some((i) => i.startsWith('DEV_ALLOW_LAN_ORIGINS'))).toBe(
+      false,
+    );
+    expect(prodIssues({}).some((i) => i.startsWith('DEV_ALLOW_LAN_ORIGINS'))).toBe(false);
+  });
+
   it('treats an empty SENTRY_DSN as unset', () => {
     expect(parseEnv({ ...valid, SENTRY_DSN: '' }).SENTRY_DSN).toBeUndefined();
   });
@@ -159,5 +185,49 @@ describe('parseEnv — storage & revalidation (Phase 3)', () => {
     expect(() => parseEnv({ ...valid, STOREFRONT_REVALIDATE_URL: 'http://localhost:3000/api/revalidate' })).toThrow(
       /REVALIDATE_SECRET/,
     );
+  });
+});
+
+describe('parseEnv — e-mail OTP (D-66)', () => {
+  const issuesOf = (extra: Record<string, string>) => {
+    try {
+      parseEnv({ ...valid, ...extra });
+      return [];
+    } catch (err) {
+      return (err as EnvValidationError).issues;
+    }
+  };
+  const smtp = {
+    EMAIL_PROVIDER: 'smtp',
+    SMTP_HOST: 'smtp.gmail.com',
+    SMTP_USER: 'store@gmail.com',
+    SMTP_PASS: 'abcd efgh ijkl mnop',
+    EMAIL_FROM: 'Pahadi Khatki <store@gmail.com>',
+  };
+
+  it('defaults to the mock provider on port 465 outside production', () => {
+    const env = parseEnv(valid);
+    expect(env.EMAIL_PROVIDER).toBe('mock');
+    expect(env.SMTP_PORT).toBe(465);
+  });
+
+  it('refuses EMAIL_PROVIDER=mock in production (like OTP_PROVIDER / SMS_PROVIDER)', () => {
+    expect(issuesOf({ NODE_ENV: 'production' }).some((i) => i.startsWith('EMAIL_PROVIDER'))).toBe(true);
+    expect(issuesOf({ NODE_ENV: 'production', ...smtp }).some((i) => i.startsWith('EMAIL_PROVIDER'))).toBe(false);
+  });
+
+  it('smtp needs host, user, password and From; the App Password loses its spaces; values are never echoed', () => {
+    const missing = issuesOf({ EMAIL_PROVIDER: 'smtp', SMTP_PASS: 'super-secret-pass' });
+    expect(missing.some((i) => i.startsWith('SMTP_HOST'))).toBe(true);
+    expect(missing.join('\n')).not.toContain('super-secret-pass');
+    const env = parseEnv({ ...valid, ...smtp, SMTP_PORT: '587' });
+    expect(env.SMTP_PASS).toBe('abcdefghijklmnop');
+    expect(env.SMTP_PORT).toBe(587);
+  });
+
+  it('OTP_PROVIDER=disabled is accepted in production (phone OTP off until DLT)', () => {
+    expect(
+      issuesOf({ NODE_ENV: 'production', OTP_PROVIDER: 'disabled' }).some((i) => i.startsWith('OTP_PROVIDER')),
+    ).toBe(false);
   });
 });

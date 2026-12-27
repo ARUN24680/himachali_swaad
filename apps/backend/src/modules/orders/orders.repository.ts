@@ -7,7 +7,10 @@ import {
   type OrderStatus,
   type ShippingAddressSnapshot,
 } from '@pk/shared';
+import { z } from 'zod';
 import type { Queryable } from '../../config/db';
+
+const UserIdentityRowSchema = z.object({ phone: z.string().nullable(), email: z.string().nullable() });
 
 /** Raw SQL for orders, order_items and order_status_logs (D-01, D-07). */
 
@@ -263,9 +266,19 @@ export async function findPickupLocationForInvoice(q: Queryable, id: string) {
   return rows[0] ?? null;
 }
 
-export async function findUserPhone(q: Queryable, userId: string): Promise<string | null> {
-  const { rows } = await q.query<{ phone: string | null }>('SELECT phone FROM users WHERE id = $1', [userId]);
-  return rows[0]?.phone ?? null;
+/**
+ * The identities a session has verified by OTP: the phone (phone OTP) and — CUSTOMER accounts only —
+ * the e-mail (e-mail OTP, D-66). Staff e-mails are set by an admin, not verified, so they never match.
+ */
+export async function findUserIdentity(
+  q: Queryable,
+  userId: string,
+): Promise<{ phone: string | null; email: string | null }> {
+  const { rows } = await q.query(
+    `SELECT phone, CASE WHEN role = 'CUSTOMER' THEN email::text END AS email FROM users WHERE id = $1`,
+    [userId],
+  );
+  return rows[0] ? UserIdentityRowSchema.parse(rows[0]) : { phone: null, email: null };
 }
 
 /** Oldest active kitchen — placeholder pickup location until the first allocation decides it. */

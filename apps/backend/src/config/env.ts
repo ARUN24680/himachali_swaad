@@ -29,6 +29,13 @@ const EnvSchema = z.object({
         .filter(Boolean),
     )
     .pipe(z.array(z.url()).min(1)),
+  /**
+   * Development only: also allow any loopback / private-LAN browser origin (localhost, 127/8, [::1],
+   * 10/8, 172.16/12, 192.168/16; http or https; any port) for CORS + CSRF, on top of APP_ORIGINS —
+   * so a changing Wi-Fi IP doesn't break LAN testing. Unset = on in development; ignored in test;
+   * refused (=true) in production. See utils/origin-policy.ts.
+   */
+  DEV_ALLOW_LAN_ORIGINS: z.enum(['true', 'false']).optional(),
   COOKIE_DOMAIN: z.string().min(1),
 
   JWT_SECRET: z.string().min(32, 'must be at least 32 characters'),
@@ -48,7 +55,31 @@ const EnvSchema = z.object({
    * refresh. KITCHEN_PARTNER / CUSTOMER sessions are not affected (offline packing desk).
    */
   ADMIN_IDLE_TIMEOUT_MIN: z.coerce.number().int().min(5).max(720).default(30),
-  OTP_PROVIDER: z.enum(['mock', 'msg91']).default('mock'),
+  /**
+   * Phone OTP (D-21): `mock` (dev/CI, refused in production), `msg91` (TRAI DLT), `disabled` =
+   * phone sign-in off — the launch setting while customers sign in with e-mail OTP (D-66).
+   */
+  OTP_PROVIDER: z.enum(['mock', 'msg91', 'disabled']).default('mock'),
+  /**
+   * Customer e-mail OTP (D-66): `mock` = code printed to the API console in development, kept in
+   * memory for tests (refused in production); `smtp` = real SMTP (Gmail: smtp.gmail.com:465 + App Password).
+   */
+  EMAIL_PROVIDER: z.enum(['mock', 'smtp']).default('mock'),
+  SMTP_HOST: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  /** 465 = implicit TLS (Gmail default); 587 = STARTTLS (required, never plain text). */
+  SMTP_PORT: z.coerce.number().int().min(1).max(65_535).default(465),
+  SMTP_USER: z.preprocess(emptyToUndefined, z.string().min(1).optional()),
+  /** Gmail App Password (16 letters; Google shows it in groups of 4 — spaces are removed). */
+  SMTP_PASS: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .transform((v) => v.replace(/\s+/g, ''))
+      .pipe(z.string().min(1))
+      .optional(),
+  ),
+  /** From header, e.g. `Pahadi Khatki <yourstore@gmail.com>` (Gmail sends as the SMTP_USER account). */
+  EMAIL_FROM: z.preprocess(emptyToUndefined, z.string().min(3).max(320).optional()),
   /**
    * D-19 / Phase 10: ADMIN must have TOTP enrolled to use the admin API. Always on in production;
    * dev/test default off so seeded admins work without an authenticator.
@@ -251,8 +282,29 @@ const EnvSchemaChecked = EnvSchema.superRefine((env, ctx) => {
       message: 'must be longer than ACCESS_TOKEN_TTL_SEC (the admin refreshes only when the access token expires)',
     });
   }
+  if (env.NODE_ENV === 'production' && env.DEV_ALLOW_LAN_ORIGINS === 'true') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['DEV_ALLOW_LAN_ORIGINS'],
+      message: 'the LAN origin allowance is dev-only and cannot be enabled in production',
+    });
+  }
   if (env.NODE_ENV === 'production' && env.OTP_PROVIDER === 'mock') {
     ctx.addIssue({ code: 'custom', path: ['OTP_PROVIDER'], message: 'mock OTP provider is not allowed in production' });
+  }
+  if (env.NODE_ENV === 'production' && env.EMAIL_PROVIDER === 'mock') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['EMAIL_PROVIDER'],
+      message: 'mock e-mail OTP provider is not allowed in production',
+    });
+  }
+  if (env.EMAIL_PROVIDER === 'smtp' && (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS || !env.EMAIL_FROM)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['SMTP_HOST'],
+      message: 'SMTP_HOST, SMTP_USER, SMTP_PASS and EMAIL_FROM are required for EMAIL_PROVIDER=smtp',
+    });
   }
   if (env.NODE_ENV === 'production' && env.ADMIN_TOTP_REQUIRED === 'false') {
     ctx.addIssue({
@@ -435,6 +487,11 @@ const EnvSchemaChecked = EnvSchema.superRefine((env, ctx) => {
 });
 
 export type Env = z.infer<typeof EnvSchema>;
+
+/** Dev-only LAN origin allowance (DEV_ALLOW_LAN_ORIGINS): on by default in development, never elsewhere. */
+export function devLanOriginsEnabled(env: Pick<Env, 'NODE_ENV' | 'DEV_ALLOW_LAN_ORIGINS'>): boolean {
+  return env.NODE_ENV === 'development' && env.DEV_ALLOW_LAN_ORIGINS !== 'false';
+}
 
 export class EnvValidationError extends Error {
   constructor(public readonly issues: string[]) {

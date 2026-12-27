@@ -1,9 +1,10 @@
 import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
-import { maskPhone, type Role, type SessionUser } from '@pk/shared';
+import { maskEmail, maskPhone, normaliseEmail, type Role, type SessionUser } from '@pk/shared';
 import bcrypt from 'bcryptjs';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import type { Db, Queryable } from '../../config/db';
+import type { EmailOtpProvider } from '../../integrations/email/email-otp-provider';
 import type { OtpProvider } from '../../integrations/sms/otp-provider';
 import { AppError } from '../../utils/app-error';
 import { audit } from '../audit/audit.service';
@@ -59,6 +60,8 @@ export interface AuthServiceDeps {
   logger: Logger;
   tokens: TokenService;
   otpProvider: OtpProvider;
+  /** Customer e-mail OTP delivery (D-66). */
+  emailOtpProvider: EmailOtpProvider;
   /** HMAC key for OTP hashes in Redis. */
   otpPepper: string;
   /** 32-byte AES key for TOTP secrets at rest. */
@@ -72,15 +75,34 @@ export interface AuthServiceDeps {
    * the code is verified exactly as for everyone else.
    */
   otpDevStaffBypassPhones?: readonly string[];
-  /** Dev/testing fallback OTP (e.g. 123456). If provided, it overrides random code generation and matches on verify. */
+  /**
+   * Dev/testing fallback OTP (e.g. 123456), refused in production. If provided, it overrides random
+   * code generation and matches on verify — for phone and e-mail OTP alike.
+   */
   defaultOtp?: string;
 }
 
-const otpKeys = (phone: string) => ({
+interface OtpKeys {
+  code: string;
+  sends: string;
+  cooldown: string;
+}
+
+const otpKeys = (phone: string): OtpKeys => ({
   code: `pk:otp:code:${phone}`,
   sends: `pk:otp:sends:${phone}`,
   cooldown: `pk:otp:cooldown:${phone}`,
 });
+
+/** E-mail OTP keys (D-66) carry a SHA-256 of the normalised address, not the address (PII). */
+export const emailOtpKeys = (email: string): OtpKeys => {
+  const id = createHash('sha256').update(normaliseEmail(email)).digest('hex');
+  return {
+    code: `pk:otp:email:code:${id}`,
+    sends: `pk:otp:email:sends:${id}`,
+    cooldown: `pk:otp:email:cooldown:${id}`,
+  };
+};
 
 const STAFF: readonly Role[] = ['ADMIN', 'KITCHEN_PARTNER'];
 const INVALID_LOGIN = 'Invalid email or password';
@@ -116,8 +138,9 @@ export function createAuthService(deps: AuthServiceDeps) {
   const staffOtpBypass = new Set(deps.otpDevStaffBypassPhones ?? []);
   const adminIdleTimeoutMin = deps.adminIdleTimeoutMin ?? DEFAULT_ADMIN_IDLE_TIMEOUT_MIN;
 
-  const otpHash = (phone: string, code: string) =>
-    createHmac('sha256', deps.otpPepper).update(`${phone}:${code}`).digest('hex');
+  /** `subject` = the phone (E.164) or `email:<normalised address>`. */
+  const otpHash = (subject: string, code: string) =>
+    createHmac('sha256', deps.otpPepper).update(`${subject}:${code}`).digest('hex');
 
   /** Dev-only (D-57 i): an active KITCHEN_PARTNER whose phone is in OTP_DEV_STAFF_BYPASS_PHONES. */
   const isDevCustomer = (user: UserRow) =>
@@ -175,83 +198,146 @@ export function createAuthService(deps: AuthServiceDeps) {
     return user;
   }
 
+  /**
+   * Shared OTP issue path (phone + e-mail): 30 s resend cooldown, 3 sends / 10 min per identity,
+   * 6-digit code stored only as an HMAC with a 5-min TTL (D-21, D-48 d). `deliver` runs outside any
+   * DB transaction (D-30); a delivery failure drops the stored code.
+   */
+  async function issueOtp(
+    keys: OtpKeys,
+    subject: string,
+    deliver: (code: string) => Promise<void>,
+  ): Promise<{ sent: true; resendAfterSec: number }> {
+    const cooldownSet = await redis.set(keys.cooldown, '1', 'EX', OTP_RESEND_AFTER_SEC, 'NX');
+    if (cooldownSet === null) {
+      const ttl = await redis.ttl(keys.cooldown);
+      throw new AppError('RATE_LIMITED', 'Please wait before requesting another code.', {
+        retryAfterSeconds: Math.max(ttl, 1),
+      });
+    }
+
+    const sends = await redis.incr(keys.sends);
+    if (sends === 1) await redis.expire(keys.sends, OTP_SEND_WINDOW_SEC);
+    if (sends > OTP_SEND_LIMIT) {
+      const ttl = await redis.ttl(keys.sends);
+      throw new AppError('RATE_LIMITED', 'Too many codes requested. Try again later.', {
+        retryAfterSeconds: Math.max(ttl, 1),
+      });
+    }
+
+    const code = deps.defaultOtp ?? String(randomInt(0, 1_000_000)).padStart(6, '0');
+    await redis
+      .multi()
+      .hset(keys.code, { hash: otpHash(subject, code), attempts: '0' })
+      .expire(keys.code, OTP_TTL_SEC)
+      .exec();
+
+    try {
+      await deliver(code);
+    } catch {
+      await redis.del(keys.code);
+      throw new AppError('UPSTREAM_UNAVAILABLE', 'We could not send the code right now. Please try again.');
+    }
+    return { sent: true, resendAfterSec: OTP_RESEND_AFTER_SEC };
+  }
+
+  /**
+   * Shared OTP check: max 5 attempts per code (counted atomically before comparing), constant-time
+   * compare, the code is burned on success. DEFAULT_OTP (dev only) also matches. Throws OTP_INVALID.
+   */
+  async function consumeOtp(codeKey: string, subject: string, otp: string): Promise<void> {
+    const stored = await redis.hget(codeKey, 'hash');
+    const isDefaultMatch = Boolean(deps.defaultOtp && otp === deps.defaultOtp);
+
+    if (!stored && !isDefaultMatch) throw new AppError('OTP_INVALID', INVALID_OTP);
+
+    if (stored) {
+      // Count the attempt before comparing, atomically — parallel guesses cannot exceed the limit
+      const attempts = await redis.hincrby(codeKey, 'attempts', 1);
+      if (attempts > OTP_MAX_ATTEMPTS) {
+        await redis.del(codeKey);
+        throw new AppError('OTP_INVALID', INVALID_OTP);
+      }
+
+      const matches = timingSafeEqual(Buffer.from(stored, 'hex'), Buffer.from(otpHash(subject, otp), 'hex'));
+      if (!matches && !isDefaultMatch) {
+        if (attempts >= OTP_MAX_ATTEMPTS) await redis.del(codeKey);
+        throw new AppError('OTP_INVALID', INVALID_OTP);
+      }
+    }
+    await redis.del(codeKey);
+  }
+
   return {
     // ── Customer phone OTP (D-18, D-21) ─────────────────────────────────────
     /** Same response whether or not the phone is registered (no user enumeration). */
     async sendOtp(phone: string): Promise<{ sent: true; resendAfterSec: number }> {
-      const keys = otpKeys(phone);
-
-      const cooldownSet = await redis.set(keys.cooldown, '1', 'EX', OTP_RESEND_AFTER_SEC, 'NX');
-      if (cooldownSet === null) {
-        const ttl = await redis.ttl(keys.cooldown);
-        throw new AppError('RATE_LIMITED', 'Please wait before requesting another code.', {
-          retryAfterSeconds: Math.max(ttl, 1),
-        });
+      // OTP_PROVIDER=disabled (D-66): refuse before touching the cooldown / send counters
+      if (deps.otpProvider.disabled) {
+        throw new AppError(
+          'UPSTREAM_UNAVAILABLE',
+          'Phone sign-in is not available yet. Please sign in with your email.',
+        );
       }
-
-      const sends = await redis.incr(keys.sends);
-      if (sends === 1) await redis.expire(keys.sends, OTP_SEND_WINDOW_SEC);
-      if (sends > OTP_SEND_LIMIT) {
-        const ttl = await redis.ttl(keys.sends);
-        throw new AppError('RATE_LIMITED', 'Too many codes requested. Try again later.', {
-          retryAfterSeconds: Math.max(ttl, 1),
-        });
-      }
-
-      const code = deps.defaultOtp ?? String(randomInt(0, 1_000_000)).padStart(6, '0');
-      await redis
-        .multi()
-        .hset(keys.code, { hash: otpHash(phone, code), attempts: '0' })
-        .expire(keys.code, OTP_TTL_SEC)
-        .exec();
-
-      try {
-        await deps.otpProvider.send(phone, code);
-      } catch (err) {
-        await redis.del(keys.code);
-        deps.logger.error({ err, provider: deps.otpProvider.name }, 'OTP delivery failed');
-        throw new AppError('UPSTREAM_UNAVAILABLE', 'We could not send the code right now. Please try again.');
-      }
-      return { sent: true, resendAfterSec: OTP_RESEND_AFTER_SEC };
+      return issueOtp(otpKeys(phone), phone, async (code) => {
+        try {
+          await deps.otpProvider.send(phone, code);
+        } catch (err) {
+          deps.logger.error({ err, provider: deps.otpProvider.name }, 'OTP delivery failed');
+          throw err;
+        }
+      });
     },
 
     async verifyOtp(phone: string, otp: string, ctx: RequestContext): Promise<IssuedSession> {
-      const key = otpKeys(phone).code;
-      const stored = await redis.hget(key, 'hash');
-      const isDefaultMatch = Boolean(deps.defaultOtp && otp === deps.defaultOtp);
+      await consumeOtp(otpKeys(phone).code, phone, otp);
+      return db.transaction(async (client) => {
+        const customer = await repo.upsertCustomerByPhone(client, phone);
+        if (customer) return (await issueSession(client, customer, ctx)).session;
+        const devCustomer = await devStaffBypassUser(client, phone);
+        // Staff or deactivated phone: never log in via OTP. Same message as a wrong code.
+        if (!devCustomer) throw new AppError('OTP_INVALID', INVALID_OTP);
+        return (await issueSession(client, devCustomer, ctx, undefined, true)).session;
+      });
+    },
 
-      if (!stored && !isDefaultMatch) throw new AppError('OTP_INVALID', INVALID_OTP);
+    // ── Customer e-mail OTP (D-66) — same limits as phone (D-21, D-48 d) ─────
+    /** Same response whether or not the e-mail is registered, or belongs to staff (no enumeration). */
+    async sendEmailOtp(rawEmail: string): Promise<{ sent: true; resendAfterSec: number }> {
+      const email = normaliseEmail(rawEmail);
+      // HMAC subject is namespaced so a phone code can never verify an e-mail and vice versa
+      return issueOtp(emailOtpKeys(email), `email:${email}`, async (code) => {
+        try {
+          await deps.emailOtpProvider.send(email, code);
+        } catch (err) {
+          // Never the code or the full address in logs; SMTP errors can echo the recipient, so log only the class
+          deps.logger.error(
+            {
+              provider: deps.emailOtpProvider.name,
+              emailMasked: maskEmail(email),
+              errName: err instanceof Error ? err.name : typeof err,
+              errCode: (err as { code?: unknown } | null)?.code ?? null,
+              responseCode: (err as { responseCode?: unknown } | null)?.responseCode ?? null,
+            },
+            'email OTP delivery failed',
+          );
+          throw err;
+        }
+      });
+    },
 
-      let matches = false;
-      if (stored) {
-        // Count the attempt before comparing, atomically — parallel guesses cannot exceed the limit
-        const attempts = await redis.hincrby(key, 'attempts', 1);
-        if (attempts > OTP_MAX_ATTEMPTS) {
-          await redis.del(key);
+    async verifyEmailOtp(rawEmail: string, code: string, ctx: RequestContext): Promise<IssuedSession> {
+      const email = normaliseEmail(rawEmail);
+      await consumeOtp(emailOtpKeys(email).code, `email:${email}`, code);
+      return db.transaction(async (client) => {
+        // CUSTOMER only (D-48 a): a staff or deactivated e-mail is never opened via OTP — same answer as a wrong code
+        const customer = await repo.upsertCustomerByEmail(client, email);
+        if (!customer) {
+          deps.logger.warn({ emailMasked: maskEmail(email) }, 'email OTP refused for a non-customer account');
           throw new AppError('OTP_INVALID', INVALID_OTP);
         }
-
-        matches = timingSafeEqual(Buffer.from(stored, 'hex'), Buffer.from(otpHash(phone, otp), 'hex'));
-        if (!matches && !isDefaultMatch) {
-          if (attempts >= OTP_MAX_ATTEMPTS) await redis.del(key);
-          throw new AppError('OTP_INVALID', INVALID_OTP);
-        }
-      }
-
-      if (matches || isDefaultMatch) {
-        await redis.del(key);
-
-        return db.transaction(async (client) => {
-          const customer = await repo.upsertCustomerByPhone(client, phone);
-          if (customer) return (await issueSession(client, customer, ctx)).session;
-          const devCustomer = await devStaffBypassUser(client, phone);
-          // Staff or deactivated phone: never log in via OTP. Same message as a wrong code.
-          if (!devCustomer) throw new AppError('OTP_INVALID', INVALID_OTP);
-          return (await issueSession(client, devCustomer, ctx, undefined, true)).session;
-        });
-      }
-
-      throw new AppError('OTP_INVALID', INVALID_OTP);
+        return (await issueSession(client, customer, ctx)).session;
+      });
     },
 
     // ── Staff login (D-19) ───────────────────────────────────────────────────

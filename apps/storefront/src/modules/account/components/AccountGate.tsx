@@ -9,7 +9,7 @@ import { useSession, type Session } from '../hooks/useSession';
 import { openSignIn } from '../store/account-ui.store';
 
 /**
- * Account pages need an OTP session (D-18). Guests see a sign-in prompt that opens the existing
+ * Account pages need a signed-in session (D-18, e-mail code since 2026-11-23). Guests see a sign-in prompt that opens the existing
  * sign-in sheet (mounted by AccountMenu in the header); once signed in, `children` render.
  */
 export function AccountGate({
@@ -46,12 +46,12 @@ export function SignedOutState() {
     <StateMessage
       icon={<UserRound />}
       title="Sign in to see your orders"
-      description="Use the mobile number you ordered with — orders placed as a guest show up too. Just want to check one parcel? Track it with the order code instead."
+      description="Sign in with the email you used at checkout — orders placed as a guest show up too. Just want to check one parcel? Track it with the order code instead."
       action={
         <>
           <Button onClick={openSignIn} data-testid="orders-sign-in">
             <UserRound aria-hidden="true" />
-            Sign in with OTP
+            Sign in with email
           </Button>
           <Link href="/track" className={buttonVariants({ variant: 'outline' })}>
             Track an order

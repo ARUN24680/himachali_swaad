@@ -54,6 +54,8 @@
 | :--- | :--- | :--- | :--- |
 | POST | `/auth/otp/send` | Public | `{ phone: E164 }` → `{ sent: true, resendAfterSec }` |
 | POST | `/auth/otp/verify` | Public | `{ phone, otp: string(6) }` → `{ user: { id, phone, fullName, role } }` + sets `pk_at`, `pk_rt` cookies. New phone → `CUSTOMER` upsert (`INSERT ... ON CONFLICT (phone) DO UPDATE`). |
+| POST | `/auth/email-otp/send` | Public | `{ email }` (trimmed + lower-cased, ≤ 254) → `{ sent: true, resendAfterSec }` — same shape, errors and limits as `/auth/otp/send` (D-66). Same answer for unknown, customer and staff e-mails (no enumeration). SMTP failure → `503 UPSTREAM_UNAVAILABLE`. |
+| POST | `/auth/email-otp/verify` | Public | `{ email, code: string(6) }` → `{ user: { id, role, fullName, phoneMasked, email, totpEnabled } }` + sets `pk_at`, `pk_rt` cookies. New e-mail → e-mail-only `CUSTOMER` (`INSERT ... ON CONFLICT (email) DO UPDATE ... WHERE role = 'CUSTOMER' AND is_active`); staff / deactivated e-mail → `400 OTP_INVALID` (D-66, D-48 a). |
 | POST | `/auth/staff/login` | Public | `{ email, password, totp?: string(6) }` → `{ user }` + cookies. `TOTP_REQUIRED` if ADMIN 2FA enabled and code missing. |
 | POST | `/auth/staff/2fa/setup` | ADMIN | → `{ otpauthUrl }` (QR) |
 | POST | `/auth/staff/2fa/verify` | ADMIN | `{ code }` → `{ enabled: true }` |
@@ -63,7 +65,7 @@
 | POST | `/auth/logout-all` | Any | Revokes all refresh-token families of the user |
 | GET | `/auth/me` | Any authenticated | → `{ user, pickupLocationIds? }` |
 
-Notes: OTP 6-digit, Redis TTL 5 min (HMAC hash only), max 5 verify attempts, 30 s resend cooldown (D-21, D-48). OTP never logs in staff/deactivated users (D-48). `/auth/refresh` 401 carries `details.reason` = `reuse` · `expired` · `unknown` · `inactive` · `race` (race = 10 s two-tab grace, retry the request) · `idle_timeout` (ADMIN only: refresh token older than `ADMIN_IDLE_TIMEOUT_MIN`, default 30 min, range 5–720 and must exceed the access-token TTL → family revoked, cookies cleared, audited `SESSION_IDLE_TIMEOUT`; KITCHEN_PARTNER / CUSTOMER never idle-timed — audit 2026-11-03 M-8). Cookies `pk_at` (15 min JWT) and `pk_rt` (30 din opaque) — `httpOnly; Secure; SameSite=Lax; Domain=.pahadikhatki.in` (D-20).
+Notes: OTP 6-digit, Redis TTL 5 min (HMAC hash only), max 5 verify attempts, 30 s resend cooldown (D-21, D-48) — phone and e-mail OTP alike (D-66; e-mail Redis keys carry a SHA-256 of the address, not the address). `OTP_PROVIDER=disabled` → `/auth/otp/send` answers `503 UPSTREAM_UNAVAILABLE` (launch: e-mail OTP only). OTP never logs in staff/deactivated users (D-48). `/auth/refresh` 401 carries `details.reason` = `reuse` · `expired` · `unknown` · `inactive` · `race` (race = 10 s two-tab grace, retry the request) · `idle_timeout` (ADMIN only: refresh token older than `ADMIN_IDLE_TIMEOUT_MIN`, default 30 min, range 5–720 and must exceed the access-token TTL → family revoked, cookies cleared, audited `SESSION_IDLE_TIMEOUT`; KITCHEN_PARTNER / CUSTOMER never idle-timed — audit 2026-11-03 M-8). Cookies `pk_at` (15 min JWT) and `pk_rt` (30 din opaque) — `httpOnly; Secure; SameSite=Lax; Domain=.pahadikhatki.in` (D-20).
 
 ---
 
@@ -87,7 +89,7 @@ Notes: OTP 6-digit, Redis TTL 5 min (HMAC hash only), max 5 verify attempts, 30 
   ```ts
   {
     items: { productId: uuid, quantity: int(1..max_qty_per_item) }[],
-    customer: { fullName: string(2..120), phone: E164, email?: email },
+    customer: { fullName: string(2..120), phone: E164, email: email },  // email REQUIRED (D-66), trimmed + lower-cased
     shippingAddress: { line1, line2?, landmark?, city, state, pincode },
     saveAddress?: boolean,                                   // logged-in only
     consent: { orderUpdates: true, whatsappOptIn: boolean }  // DPDP → orders.whatsapp_opt_in(_at)
@@ -134,7 +136,7 @@ Notes: OTP 6-digit, Redis TTL 5 min (HMAC hash only), max 5 verify attempts, 30 
 
 | Method | Path | Notes |
 | :--- | :--- | :--- |
-| GET | `/me/orders?page&pageSize` | → `{ orders[{ orderCode, status, paymentStatus, totalPaise, itemCount, firstItemTitle, createdAt }], page, pageSize, total }` — own + guest orders with the OTP-verified phone (D-55 d) |
+| GET | `/me/orders?page&pageSize` | → `{ orders[{ orderCode, status, paymentStatus, totalPaise, itemCount, firstItemTitle, createdAt }], page, pageSize, total }` — own + guest orders with the OTP-verified phone (D-55 d) or OTP-verified e-mail (CUSTOMER accounts only, D-66) |
 | GET | `/me/orders/:orderCode` | → tracking view + `{ totalPaise, subtotalPaise, shippingFeePaise, invoiceAvailable, canCancel, createdAt }`; not yours → 404 |
 | GET / POST | `/me/addresses` | List / create (max 10) |
 | PATCH / DELETE | `/me/addresses/:id` | Update / delete; `isDefault` toggles unique default |
@@ -265,6 +267,8 @@ Rule: business errors → `webhook_events.last_error`, return `200` + admin aler
 | :--- | :--- |
 | `POST /auth/otp/send` | 3 / 10 min per phone; 10 / 10 min per IP |
 | `POST /auth/otp/verify` | 5 attempts per OTP; 20 / 10 min per IP |
+| `POST /auth/email-otp/send` | 3 / 10 min per e-mail; 10 / 10 min per IP (D-66) |
+| `POST /auth/email-otp/verify` | 5 attempts per OTP; 20 / 10 min per IP (D-66) |
 | `POST /auth/staff/login` | 5 / 15 min per email + IP |
 | `POST /track` | 10 / 10 min per IP |
 | `POST /waitlist` | 5 / 10 min per IP |

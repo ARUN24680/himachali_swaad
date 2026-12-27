@@ -1,7 +1,7 @@
 import { buildApp } from './app';
 import { authConfigFromEnv } from './config/auth';
 import { createDb } from './config/db';
-import { loadEnvOrExit } from './config/env';
+import { devLanOriginsEnabled, loadEnvOrExit } from './config/env';
 import { createLogger } from './config/logger';
 import { createRedis } from './config/redis';
 import {
@@ -46,6 +46,7 @@ const app = await buildApp({
   redis,
   reporter,
   origins: env.APP_ORIGINS,
+  allowLanOrigins: devLanOriginsEnabled(env),
   trustProxy: env.TRUST_PROXY,
   production: env.NODE_ENV === 'production',
   checkoutIpLimit: env.CHECKOUT_IP_LIMIT,

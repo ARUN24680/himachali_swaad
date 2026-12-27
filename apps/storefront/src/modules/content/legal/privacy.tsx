@@ -33,12 +33,12 @@ export const privacyPolicy: LegalDoc = {
       body: (
         <ul>
           <li>
-            <strong>Order details</strong> — your name, mobile number, delivery address, pincode and (optionally) email,
-            the products you buy and the amount paid.
+            <strong>Order details</strong> — your name, mobile number, email, delivery address, pincode, the products
+            you buy and the amount paid.
           </li>
           <li>
-            <strong>Account details</strong> — if you sign in with a one-time password (OTP), your mobile number and
-            saved addresses. Signing in is optional; guest checkout is always available.
+            <strong>Account details</strong> — if you sign in with a one-time code (OTP) sent to your email, your email
+            address and saved addresses. Signing in is optional; guest checkout is always available.
           </li>
           <li>
             <strong>Payment status</strong> — our payment gateway (Razorpay) processes your UPI, card or netbanking
@@ -102,7 +102,10 @@ export const privacyPolicy: LegalDoc = {
           <ul>
             <li>Payment gateway (Razorpay) — to process your payment and refunds.</li>
             <li>Shipping aggregator and courier partners — name, phone and delivery address to deliver your parcel.</li>
-            <li>SMS and WhatsApp messaging providers — to send OTPs and order updates.</li>
+            <li>
+              Email, SMS and WhatsApp messaging providers — to send sign-in codes, order confirmations and order
+              updates.
+            </li>
             <li>Our kitchen partner in Himachal — only the details needed to pack and label your order.</li>
             <li>Google (Analytics) and Meta (Pixel and Conversions API) — only if you allow those cookies.</li>
             <li>Government authorities — when the law requires it.</li>

@@ -38,10 +38,14 @@ export async function liveProduct(
   return { ...p, batchId };
 }
 
-export function orderBody(items: { productId: string; quantity: number }[], phone = uniquePhone()) {
+export function orderBody(
+  items: { productId: string; quantity: number }[],
+  phone = uniquePhone(),
+  email = 'asha@example.com',
+) {
   return {
     items,
-    customer: { fullName: 'Asha Thakur', phone, email: 'asha@example.com' },
+    customer: { fullName: 'Asha Thakur', phone, email },
     shippingAddress: { line1: '12 Mall Road', city: 'Kullu', state: 'Himachal Pradesh', pincode: '175101' },
     consent: { orderUpdates: true, whatsappOptIn: false },
   };

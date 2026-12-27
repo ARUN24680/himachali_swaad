@@ -73,3 +73,51 @@ describe('CSRF origin check (D-20)', () => {
     expect(webhook.json().error.code).toBe('INVALID_SIGNATURE');
   });
 });
+
+describe('dev LAN origin allowance (DEV_ALLOW_LAN_ORIGINS) — CORS + CSRF share one policy', () => {
+  const LAN = 'http://192.168.1.9:3000';
+  const post = (app: FastifyInstance, origin: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/otp/send',
+      headers: { origin },
+      payload: { phone: '+919700000203' },
+    });
+  const preflight = (app: FastifyInstance, origin: string) =>
+    app.inject({
+      method: 'OPTIONS',
+      url: '/api/v1/auth/otp/send',
+      headers: { origin, 'access-control-request-method': 'POST' },
+    });
+
+  it('is off by default: a LAN origin gets no CORS grant and is blocked by the CSRF check', async () => {
+    expect((await preflight(prodLike, LAN)).headers['access-control-allow-origin']).toBeUndefined();
+    expect((await post(prodLike, LAN)).statusCode).toBe(403);
+  });
+
+  it('when on (development), any private-LAN origin passes both CORS and CSRF; lookalikes do not', async () => {
+    const dev = await buildTestApp({ db: t.db, redis }, { allowLanOrigins: true });
+    try {
+      const pre = await preflight(dev, LAN);
+      expect(pre.headers['access-control-allow-origin']).toBe(LAN);
+      expect(pre.headers['access-control-allow-credentials']).toBe('true');
+      expect((await post(dev, LAN)).statusCode).toBe(200);
+      for (const bad of ['http://192.168.1.9.evil.com', 'http://172.32.0.1:3000', 'null']) {
+        expect((await preflight(dev, bad)).headers['access-control-allow-origin'], bad).toBeUndefined();
+        expect((await post(dev, bad)).statusCode, bad).toBe(403);
+      }
+    } finally {
+      await dev.close();
+    }
+  });
+
+  it('is never applied to a production app, even if requested', async () => {
+    const prod = await buildTestApp({ db: t.db, redis }, { allowLanOrigins: true, production: true });
+    try {
+      expect((await preflight(prod, LAN)).headers['access-control-allow-origin']).toBeUndefined();
+      expect((await post(prod, LAN)).statusCode).toBe(403);
+    } finally {
+      await prod.close();
+    }
+  });
+});

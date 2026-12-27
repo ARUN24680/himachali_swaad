@@ -210,7 +210,9 @@ export function HomeHero({
   return (
     <section
       aria-labelledby="hero-title"
-      className="relative isolate overflow-hidden bg-secondary text-secondary-foreground"
+      /* Pulled up under the floating header (76px / 80px), same mechanism as AboutHero, so the pill
+         floats on the sage band with no ivory strip above the hero */
+      className="relative isolate -mt-19 overflow-hidden bg-secondary pt-19 text-secondary-foreground md:-mt-20 md:pt-20"
     >
       <HeroBackdrop />
 

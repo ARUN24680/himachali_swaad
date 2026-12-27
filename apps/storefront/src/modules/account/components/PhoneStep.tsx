@@ -7,13 +7,17 @@ import { useId, useState, type FormEvent } from 'react';
 import { isApiError } from '@/lib/api-client';
 import { toNationalDigits } from '@/lib/phone';
 import { formatWait, useCountdown } from '../hooks/useCountdown';
-import { useSendOtp } from '../hooks/useAuthMutations';
+import { useSendCode } from '../hooks/useAuthMutations';
 
 interface PhoneStepProps {
   initialPhone: string;
   onSent: (phone: string, resendAfterSec: number) => void;
 }
 
+/**
+ * Phone-number step — DORMANT since 2026-11-23 (SMS needs paid MSG91 + TRAI DLT). Not rendered;
+ * SignInDialog switches back to it via SIGN_IN_METHOD once SMS is live.
+ */
 export function PhoneStep({ initialPhone, onSent }: PhoneStepProps) {
   const inputId = useId();
   const hintId = useId();
@@ -21,7 +25,7 @@ export function PhoneStep({ initialPhone, onSent }: PhoneStepProps) {
   const [digits, setDigits] = useState(initialPhone.replace(/^\+91/, ''));
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
-  const sendOtp = useSendOtp();
+  const sendOtp = useSendCode();
   const waitSec = useCountdown(blockedUntil);
 
   const submit = (e: FormEvent) => {
@@ -33,7 +37,7 @@ export function PhoneStep({ initialPhone, onSent }: PhoneStepProps) {
     }
     setFieldError(null);
     sendOtp.mutate(
-      { phone },
+      { kind: 'phone', phone },
       {
         onSuccess: (res) => onSent(phone, res.resendAfterSec),
         onError: (err) => {

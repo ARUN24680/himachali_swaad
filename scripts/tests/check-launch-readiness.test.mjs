@@ -14,7 +14,8 @@ const PROD_OK = {
   SHIPPING_PROVIDER: 'shiprocket',
   WHATSAPP_PROVIDER: 'cloud',
   SMS_PROVIDER: 'msg91',
-  OTP_PROVIDER: 'msg91',
+  OTP_PROVIDER: 'disabled',
+  EMAIL_PROVIDER: 'smtp',
   STORAGE_DRIVER: 's3',
   STAGING_HTTPS: 'on',
   NEXT_PUBLIC_SELLER_LEGAL_NAME: 'Example Foods',
@@ -97,4 +98,16 @@ test('--mode overrides LAUNCH_MODE and STAGING_HTTPS=off only warns', () => {
   const r = checkReadiness({ ...PROD_OK, LAUNCH_MODE: 'coming-soon', STAGING_HTTPS: 'off' }, { mode: 'live' });
   assert.equal(r.mode, 'live');
   assert.match(r.warnings.join('\n'), /STAGING_HTTPS=off/);
+});
+
+test('EMAIL_PROVIDER=mock (unset) blocks a live launch; OTP_PROVIDER=disabled is fine (D-66)', () => {
+  const unset = { ...PROD_OK };
+  delete unset.EMAIL_PROVIDER;
+  assert.match(checkReadiness(unset).blockers.join('\n'), /EMAIL_PROVIDER=mock \(dev stand-in\)/);
+  assert.match(checkReadiness({ ...PROD_OK, EMAIL_PROVIDER: 'mock' }).blockers.join('\n'), /EMAIL_PROVIDER=mock/);
+  assert.match(
+    checkReadiness({ ...PROD_OK, LAUNCH_MODE: 'coming-soon', EMAIL_PROVIDER: 'mock' }).warnings.join('\n'),
+    /EMAIL_PROVIDER=mock/,
+  );
+  assert.deepEqual(checkReadiness({ ...PROD_OK, OTP_PROVIDER: 'disabled' }).blockers, []);
 });

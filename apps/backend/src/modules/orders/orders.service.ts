@@ -105,11 +105,21 @@ export function createOrdersService(deps: {
 }) {
   const { db, inventory, gateway, jobs, privateStorage, logger } = deps;
 
-  /** Session owner = the order's user, or a CUSTOMER whose verified (OTP) phone placed it. */
+  /**
+   * Session owner = the order's user, or a CUSTOMER whose OTP-verified phone (D-55 d) or OTP-verified
+   * e-mail (D-66) placed it as a guest.
+   */
   async function isSessionOwner(q: Queryable, order: OrderRow, auth: AuthContext | undefined): Promise<boolean> {
     if (!auth || auth.role !== 'CUSTOMER') return false;
     if (order.user_id === auth.userId) return true;
-    return (await repo.findUserPhone(q, auth.userId)) === order.customer_phone;
+    const me = await repo.findUserIdentity(q, auth.userId);
+    if (me.phone !== null && me.phone === order.customer_phone) return true;
+    // customer_email is CITEXT → compare case-insensitively here too
+    return (
+      me.email !== null &&
+      order.customer_email !== null &&
+      me.email.toLowerCase() === order.customer_email.toLowerCase()
+    );
   }
 
   async function canRead(order: OrderRow, access: OrderAccess): Promise<boolean> {

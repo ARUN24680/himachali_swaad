@@ -15,7 +15,7 @@ import { NavLinks } from './NavLinks';
 export function SiteHeader({ account, cart }: { account?: ReactNode; cart?: ReactNode }) {
   return (
     <header className="sticky top-0 z-40 px-3 pt-3 sm:px-4 md:pt-4">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 rounded-full border border-border bg-background/95 px-2 text-foreground shadow-float backdrop-blur supports-backdrop-filter:bg-background/85 sm:px-3 md:pl-5">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 rounded-full border border-border bg-background/95 px-2 text-foreground shadow-float backdrop-blur supports-backdrop-filter:bg-background/85 sm:px-3 md:pl-4">
         <div className="flex min-w-0 items-center gap-2">
           <MobileNav />
           <Link

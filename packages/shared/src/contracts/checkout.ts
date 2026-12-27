@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { MAX_CART_LINES } from '../constants/limits';
-import { PhoneSchema, PincodeSchema } from '../schemas/common';
+import { EmailSchema, PhoneSchema, PincodeSchema } from '../schemas/common';
 import { CartItemInputSchema } from './cart';
 
 /** POST /api/v1/checkout/create-order (Phase 5 §5.5, architecture/07 §4.1). Prepaid only (D-25). */
@@ -17,11 +17,11 @@ export const CheckoutCustomerSchema = z.object({
   fullName: z.string().trim().min(2, 'Enter your full name').max(120),
   /** E.164 (+91XXXXXXXXXX). The form takes 10 digits and adds +91. */
   phone: PhoneSchema,
-  email: z
-    .email('Enter a valid email')
-    .max(254)
-    .optional()
-    .or(z.literal('').transform(() => undefined)),
+  /**
+   * Required (D-66): order updates + the e-mail a customer later signs in with to see this guest
+   * order in My Orders. Normalised (trim + lower-case).
+   */
+  email: EmailSchema,
 });
 export type CheckoutCustomer = z.infer<typeof CheckoutCustomerSchema>;
 

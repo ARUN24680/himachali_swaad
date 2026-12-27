@@ -33,3 +33,27 @@ export async function otpLogin(app: FastifyInstance, phone: string, codeFor: (ph
   });
   return { res, jar: jarFrom(res) };
 }
+
+export async function emailOtpLogin(
+  app: FastifyInstance,
+  email: string,
+  codeFor: (email: string) => string | undefined,
+) {
+  // Own client IP per login: the per-IP route limits share one Redis across all test files
+  const remoteAddress = `10.77.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+  await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/email-otp/send',
+    headers: fromBrowser(),
+    payload: { email },
+    remoteAddress,
+  });
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/email-otp/verify',
+    headers: fromBrowser(),
+    remoteAddress,
+    payload: { email, code: codeFor(email.trim().toLowerCase()) },
+  });
+  return { res, jar: jarFrom(res) };
+}

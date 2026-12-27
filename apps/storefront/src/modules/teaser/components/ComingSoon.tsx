@@ -18,6 +18,7 @@ import type { ReactNode } from 'react';
 import Image from 'next/image';
 import logoHorizontal from '@pk/ui/brand/logo-horizontal-dark.png';
 import logoHorizontalLight from '@pk/ui/brand/logo-horizontal-light.png';
+import { ContactDetails } from './ContactDetails';
 import { HimalayaRange } from './HimalayaRange';
 import { StayInTouch } from './StayInTouch';
 
@@ -25,7 +26,8 @@ import { StayInTouch } from './StayInTouch';
  * Public "coming soon" teaser — a scrollable night-in-the-hills story that deliberately says nothing
  * about WHAT is coming: no product, category, food words or imagery. The brand logo sits in the hero's
  * top bar (owner's request, v20); the copy itself never names the brand or the product. Only that
- * something is on its way from Himachal. Server component, static (D-51); the only client JS is the
+ * something is on its way from Himachal. Approved exception (owner's request, 2026-12-28): `ContactDetails`
+ * publishes the seller's address, contact channels and FSSAI licence number. Server component, static (D-51); the only client JS is the
  * waitlist form (audit R-5) that `StayInTouch` mounts before the closing. Token colours only; motion =
  * a ping dot and a slow glow pulse, both off under prefers-reduced-motion.
  */
@@ -41,6 +43,7 @@ export function ComingSoon() {
       <Sealed />
       <WhatWeCanSay />
       <StayInTouch />
+      <ContactDetails />
       <Closing />
     </div>
   );

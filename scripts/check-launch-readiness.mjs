@@ -112,6 +112,7 @@ export function checkReadiness(env, opts = {}) {
       ['WHATSAPP_PROVIDER', 'mock'],
       ['SMS_PROVIDER', 'mock'],
       ['OTP_PROVIDER', 'mock'],
+      ['EMAIL_PROVIDER', 'mock'],
       ['STORAGE_DRIVER', 'local'],
     ]) {
       if ((env[name] ?? bad) === bad) (mode === 'live' ? blockers : warnings).push(`${name}=${bad} (dev stand-in)`);

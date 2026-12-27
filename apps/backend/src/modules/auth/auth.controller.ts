@@ -1,4 +1,11 @@
-import type { ChangePasswordRequest, OtpSendRequest, OtpVerifyRequest, StaffLoginRequest } from '@pk/shared';
+import type {
+  ChangePasswordRequest,
+  EmailOtpSendRequest,
+  EmailOtpVerifyRequest,
+  OtpSendRequest,
+  OtpVerifyRequest,
+  StaffLoginRequest,
+} from '@pk/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { authOf } from '../../middleware/auth';
 import { AppError } from '../../utils/app-error';
@@ -29,6 +36,12 @@ export function createAuthController(service: AuthService, cookies: CookieConfig
 
     verifyOtp: async (request: FastifyRequest<{ Body: OtpVerifyRequest }>, reply: FastifyReply) =>
       startSession(request, reply, await service.verifyOtp(request.body.phone, request.body.otp, ctxOf(request))),
+
+    sendEmailOtp: async (request: FastifyRequest<{ Body: EmailOtpSendRequest }>) =>
+      ok(request, await service.sendEmailOtp(request.body.email)),
+
+    verifyEmailOtp: async (request: FastifyRequest<{ Body: EmailOtpVerifyRequest }>, reply: FastifyReply) =>
+      startSession(request, reply, await service.verifyEmailOtp(request.body.email, request.body.code, ctxOf(request))),
 
     staffLogin: async (request: FastifyRequest<{ Body: StaffLoginRequest }>, reply: FastifyReply) =>
       startSession(request, reply, await service.staffLogin(request.body, ctxOf(request))),

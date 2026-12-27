@@ -58,11 +58,11 @@ export async function confirmedOrder(
   gateway: MockPaymentGateway,
   kitchenId: string,
   quantity = 1,
-  opts: { phone?: string; whatsappOptIn?: boolean } = {},
+  opts: { phone?: string; email?: string; whatsappOptIn?: boolean } = {},
 ) {
   const p = await liveProduct(db, kitchenId, { stock: 10 });
   const items = [{ productId: p.id, quantity }];
-  const body = orderBody(items, opts.phone ?? uniquePhone());
+  const body = orderBody(items, opts.phone ?? uniquePhone(), opts.email);
   body.consent.whatsappOptIn = opts.whatsappOptIn ?? false;
   const co = (await placeOrder(app, items, { body })).json().data;
   const { verifyBody } = await payAtGateway(gateway, co.razorpayOrderId);

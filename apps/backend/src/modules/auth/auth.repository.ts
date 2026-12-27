@@ -35,6 +35,23 @@ export async function upsertCustomerByPhone(db: Queryable, phone: string): Promi
   return one(rows, (r) => UserRowSchema.parse(r));
 }
 
+/**
+ * Customer e-mail OTP login (D-66). Same guard as the phone upsert (D-48 a): inserts a new e-mail-only
+ * CUSTOMER (users_has_identity allows it) or touches an existing active CUSTOMER. Returns null when
+ * the e-mail belongs to staff or a deactivated user — OTP must never open a staff account.
+ * `email` must already be normalised (trim + lower-case); the column is CITEXT anyway.
+ */
+export async function upsertCustomerByEmail(db: Queryable, email: string): Promise<UserRow | null> {
+  const { rows } = await db.query(
+    `INSERT INTO users (email, role, last_login_at) VALUES ($1, 'CUSTOMER', NOW())
+     ON CONFLICT (email) DO UPDATE SET last_login_at = NOW()
+       WHERE users.role = 'CUSTOMER' AND users.is_active
+     RETURNING ${USER_COLUMNS}`,
+    [email],
+  );
+  return one(rows, (r) => UserRowSchema.parse(r));
+}
+
 export async function touchLastLogin(db: Queryable, userId: string): Promise<void> {
   await db.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [userId]);
 }

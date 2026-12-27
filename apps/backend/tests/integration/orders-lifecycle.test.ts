@@ -347,7 +347,7 @@ describe('/me/addresses', () => {
     const p = await liveProduct(t.db, actors.kitchenA.id, { stock: 5 });
     const body = (q: number) => ({
       items: [{ productId: p.id, quantity: q }],
-      customer: { fullName: 'Ravi Negi', phone },
+      customer: { fullName: 'Ravi Negi', phone, email: 'ravi@example.com' },
       shippingAddress: { line1: '4 Dhalpur', city: 'Kullu', state: 'Himachal Pradesh', pincode: '175101' },
       saveAddress: true,
       consent: { orderUpdates: true, whatsappOptIn: true },
@@ -379,7 +379,7 @@ describe('checkout validation', () => {
     const res = await placeOrder(app, [], {
       body: {
         items: [{ productId: p.id, quantity: 1 }],
-        customer: { fullName: 'A B', phone: uniquePhone() },
+        customer: { fullName: 'A B', phone: uniquePhone(), email: 'ab@example.com' },
         shippingAddress: { line1: '1 Road', city: 'Kullu', state: 'HP', pincode: '175101' },
         consent: { orderUpdates: false, whatsappOptIn: false },
       },

@@ -3,23 +3,27 @@
 import type { SessionUser } from '@pk/shared';
 import { maskPhone } from '@pk/shared/patterns';
 import { Alert, Button, OtpInput } from '@pk/ui';
-import { AlertCircle, CheckCircle2, Loader2, Pencil } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, MailSearch, Pencil } from 'lucide-react';
 import { useId, useState, type FormEvent } from 'react';
 import { isApiError } from '@/lib/api-client';
-import { useSendOtp, useVerifyOtp } from '../hooks/useAuthMutations';
+import { maskEmail } from '@/lib/email';
+import { useSendCode, useVerifyCode, type SignInIdentity } from '../hooks/useAuthMutations';
 import { formatClock, formatWait, useCountdown } from '../hooks/useCountdown';
 
 /** Backend kills a code after 5 wrong tries (Phase 2 §2.2) — after that only a new code helps. */
 const MAX_ATTEMPTS = 5;
 
 interface OtpStepProps {
-  phone: string;
+  identity: SignInIdentity;
   resendAfterSec: number;
-  onChangeNumber: () => void;
+  /** Back to step 1 to fix the e-mail (or phone). */
+  onChangeIdentity: () => void;
   onVerified: (user: SessionUser) => void;
 }
 
-export function OtpStep({ phone, resendAfterSec, onChangeNumber, onVerified }: OtpStepProps) {
+/** Step 2 of sign-in: the 6-digit code. Same flow for e-mail and (dormant) phone codes. */
+export function OtpStep({ identity, resendAfterSec, onChangeIdentity, onVerified }: OtpStepProps) {
+  const isEmail = identity.kind === 'email';
   const codeId = useId();
   const statusId = useId();
   const [code, setCode] = useState('');
@@ -27,8 +31,8 @@ export function OtpStep({ phone, resendAfterSec, onChangeNumber, onVerified }: O
   const [resendAt, setResendAt] = useState(() => Date.now() + resendAfterSec * 1000);
   const [blockedUntil, setBlockedUntil] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const verify = useVerifyOtp();
-  const resend = useSendOtp();
+  const verify = useVerifyCode();
+  const resend = useSendCode();
   const resendIn = useCountdown(resendAt);
   const blockedFor = useCountdown(blockedUntil);
   const codeDead = wrongTries >= MAX_ATTEMPTS;
@@ -37,7 +41,7 @@ export function OtpStep({ phone, resendAfterSec, onChangeNumber, onVerified }: O
     if (value.length !== 6 || verify.isPending || codeDead) return;
     setNotice(null);
     verify.mutate(
-      { phone, otp: value },
+      { identity, code: value },
       {
         onSuccess: ({ user }) => onVerified(user),
         onError: (err) => {
@@ -53,20 +57,17 @@ export function OtpStep({ phone, resendAfterSec, onChangeNumber, onVerified }: O
   const onResend = () => {
     verify.reset();
     setNotice(null);
-    resend.mutate(
-      { phone },
-      {
-        onSuccess: (res) => {
-          setResendAt(Date.now() + res.resendAfterSec * 1000);
-          setWrongTries(0);
-          setCode('');
-          setNotice('A new code is on its way.');
-        },
-        onError: (err) => {
-          if (isApiError(err, 'RATE_LIMITED')) setBlockedUntil(Date.now() + (err.retryAfterSeconds ?? 60) * 1000);
-        },
+    resend.mutate(identity, {
+      onSuccess: (res) => {
+        setResendAt(Date.now() + res.resendAfterSec * 1000);
+        setWrongTries(0);
+        setCode('');
+        setNotice('A new code is on its way.');
       },
-    );
+      onError: (err) => {
+        if (isApiError(err, 'RATE_LIMITED')) setBlockedUntil(Date.now() + (err.retryAfterSeconds ?? 60) * 1000);
+      },
+    });
   };
 
   const formSubmit = (e: FormEvent) => {
@@ -77,7 +78,7 @@ export function OtpStep({ phone, resendAfterSec, onChangeNumber, onVerified }: O
   let error: string | null = null;
   if (codeDead) error = 'Too many wrong tries for this code. Please request a new one.';
   else if (isApiError(verify.error, 'OTP_INVALID'))
-    error = `That code didn't match. Check the SMS and try again (${MAX_ATTEMPTS - wrongTries} ${MAX_ATTEMPTS - wrongTries === 1 ? 'try' : 'tries'} left).`;
+    error = `That code didn't match. Check the ${isEmail ? 'email' : 'SMS'} and try again (${MAX_ATTEMPTS - wrongTries} ${MAX_ATTEMPTS - wrongTries === 1 ? 'try' : 'tries'} left).`;
   else if (isApiError(verify.error, 'NETWORK_ERROR') || isApiError(resend.error, 'NETWORK_ERROR'))
     error = 'You seem to be offline. Check your connection and try again.';
   else if (isApiError(resend.error, 'RATE_LIMITED') && blockedFor > 0)
@@ -88,17 +89,18 @@ export function OtpStep({ phone, resendAfterSec, onChangeNumber, onVerified }: O
     error = isApiError(verify.error) ? verify.error.message : 'Something went wrong. Please try again.';
 
   const canResend = resendIn === 0 && blockedFor === 0 && !resend.isPending;
-  const masked = maskPhone(phone)?.replace(/^\+91/, '+91 ');
+  const masked = isEmail ? maskEmail(identity.email) : maskPhone(identity.phone)?.replace(/^\+91/, '+91 ');
 
   return (
     <form onSubmit={formSubmit} noValidate className="grid gap-5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
         <span>
-          Sent to <span className="font-medium text-foreground tabular-nums">{masked}</span>
+          {isEmail ? 'We sent a code to' : 'Sent to'}{' '}
+          <span className="font-medium break-all text-foreground tabular-nums">{masked}</span>
         </span>
-        <Button type="button" variant="link" className="min-h-11 px-1 text-sm" onClick={onChangeNumber}>
+        <Button type="button" variant="link" className="min-h-11 px-1 text-sm" onClick={onChangeIdentity}>
           <Pencil aria-hidden="true" />
-          Change number
+          {isEmail ? 'Change email' : 'Change number'}
         </Button>
       </div>
 
@@ -176,6 +178,13 @@ export function OtpStep({ phone, resendAfterSec, onChangeNumber, onVerified }: O
           </Button>
         )}
       </div>
+
+      {isEmail && (
+        <p className="flex items-start gap-2.5 rounded-lg bg-muted px-3.5 py-3 text-sm text-muted-foreground">
+          <MailSearch aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-accent-foreground" />
+          <span>Can&rsquo;t find it? Check your spam or promotions folder.</span>
+        </p>
+      )}
     </form>
   );
 }

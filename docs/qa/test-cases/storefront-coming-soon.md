@@ -1,6 +1,6 @@
 # Test cases — storefront: coming-soon teaser + waitlist (audit 2026-11-03 R-5, D-61)
 
-Component `apps/storefront/src/modules/teaser/{components/WaitlistForm.tsx, components/StayInTouch.tsx, hooks/useJoinWaitlist.ts, api/waitlistApi.ts}`. Contract `packages/shared/src/contracts/waitlist.ts` (`POST /api/v1/waitlist` → `{ joined: true, alreadyJoined }`). The spec mocks the endpoint with `page.route`, so it does not need the backend route; backend behaviour is in `backend-waitlist.md`.
+Component `apps/storefront/src/modules/teaser/{components/WaitlistForm.tsx, components/StayInTouch.tsx, components/ContactDetails.tsx, hooks/useJoinWaitlist.ts, api/waitlistApi.ts}`. Contract `packages/shared/src/contracts/waitlist.ts` (`POST /api/v1/waitlist` → `{ joined: true, alreadyJoined }`). The spec mocks the endpoint with `page.route`, so it does not need the backend route; backend behaviour is in `backend-waitlist.md`.
 Run: `pnpm --filter @pk/storefront test:e2e -- tests/e2e/coming-soon-waitlist.spec.ts`.
 
 | ID | Area | Precondition | Steps | Expected | Automated test (file › name) | Manual? |
@@ -16,3 +16,5 @@ Run: `pnpm --filter @pk/storefront test:e2e -- tests/e2e/coming-soon-waitlist.sp
 | CS-09 | Consent default | — | Load the form | Consent checkbox is never pre-ticked | covered by CS-04 | — |
 | CS-10 | Live backend | Backend waitlist route deployed | Join for real on staging | Row in admin → Waitlist | — | Yes |
 | CS-11 | Lock | Production build, prod host | Open `/products` on pahadikhatki.in | Product-neutral 404; `/coming-soon` + `POST /api/v1/waitlist` reachable | `proxy` unit tests (infra) | Yes — staging smoke |
+| CS-12 | Contact block | `NEXT_PUBLIC_SELLER_*` set | Open teaser, scroll below the waitlist form | "Where to find us." with address, `tel:` / `wa.me` / `mailto:` links, support hours and "FSSAI Lic. No." + 14 digits; no "Pending", no links into the store, link height ≥ 44px, no overflow | `coming-soon-waitlist.spec.ts › contact block shows the published seller facts with working links, and nothing pending` (skipped when the env is blank) | — |
+| CS-13 | Contact block, facts missing | One or all `NEXT_PUBLIC_SELLER_*` blank | Open teaser | A blank fact's row is left out; with everything blank the whole block is absent | — | Yes |

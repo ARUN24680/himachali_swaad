@@ -11,12 +11,12 @@ test.beforeEach(async ({ page }) => {
   await seedConsentDeclined(page);
 });
 
-test('signed out → sign-in prompt opens the OTP sheet', async ({ page }) => {
+test('signed out → sign-in prompt opens the sign-in sheet', async ({ page }) => {
   await mockAccount(page, { signedIn: false });
   await page.goto('/account/orders');
   await expect(page.getByRole('heading', { name: 'Sign in to see your orders' })).toBeVisible();
   await page.getByTestId('orders-sign-in').click();
-  await expect(page.getByRole('dialog', { name: 'Sign in with your mobile number' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Sign in with your email' })).toBeVisible();
 });
 
 test('my orders list → detail → shared timeline, totals, invoice + cancel', async ({ page }) => {
@@ -24,6 +24,12 @@ test('my orders list → detail → shared timeline, totals, invoice + cancel', 
   await page.goto('/account/orders');
   await expect(page.getByRole('heading', { level: 1, name: 'My orders' })).toBeVisible();
   await expect(page.getByText(/Orders placed with/)).toContainText('3210');
+  // Phone-only session (no e-mail, no name): avatar falls back to the user icon, menu shows the masked phone
+  const account = page.getByRole('button', { name: 'Account menu, signed in as +91 ******3210' });
+  await expect(account).toHaveText('');
+  await account.click();
+  await expect(page.getByRole('menu')).toContainText('+91 ******3210');
+  await page.keyboard.press('Escape');
   const rows = page.getByTestId('my-order-row');
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText(CODE);

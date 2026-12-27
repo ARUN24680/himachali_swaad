@@ -3,19 +3,27 @@
 import type { SessionUser } from '@pk/shared';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@pk/ui';
 import { useState } from 'react';
+import type { SignInIdentity } from '../hooks/useAuthMutations';
 import { useAccountUiStore } from '../store/account-ui.store';
+import { EmailStep } from './EmailStep';
 import { OtpStep } from './OtpStep';
 import { PhoneStep } from './PhoneStep';
 
-type Step = { name: 'phone' } | { name: 'otp'; phone: string; resendAfterSec: number };
+/**
+ * Owner decision 2026-11-23: customers sign in with an e-mail code. Phone OTP needs paid MSG91 +
+ * TRAI DLT, so the phone step stays in the code base but is not shown. Flip to 'phone' once SMS is live.
+ */
+const SIGN_IN_METHOD: SignInIdentity['kind'] = 'email';
+
+type Step = { name: 'identify' } | { name: 'code'; identity: SignInIdentity; resendAfterSec: number };
 
 interface SignInDialogProps {
   onSignedIn?: (user: SessionUser) => void;
 }
 
 /**
- * Customer OTP sign-in (Phase 2 §2.7): bottom sheet on phones, centered dialog from 640px.
- * Customers sign in by phone only; guest checkout stays available without it.
+ * Customer sign-in (Phase 2 §2.7): bottom sheet on phones, centered dialog from 640px.
+ * Signing in is optional; guest checkout stays available without it (D-18).
  */
 export function SignInDialog({ onSignedIn }: SignInDialogProps) {
   const open = useAccountUiStore((s) => s.signInOpen);
@@ -24,7 +32,7 @@ export function SignInDialog({ onSignedIn }: SignInDialogProps) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent layout="sheet">
-        {/* Radix unmounts content on close, so every opening starts fresh at the phone step */}
+        {/* Radix unmounts content on close, so every opening starts fresh at the first step */}
         <SignInFlow
           onDone={(user) => {
             setOpen(false);
@@ -36,36 +44,49 @@ export function SignInDialog({ onSignedIn }: SignInDialogProps) {
   );
 }
 
+const COPY = {
+  email: {
+    title: 'Sign in with your email',
+    description: 'Track your orders and check out faster next time.',
+    codeDescription: 'We emailed you a 6-digit code. It usually arrives within a minute.',
+  },
+  phone: {
+    title: 'Sign in with your mobile number',
+    description: 'Track your orders and check out faster next time.',
+    codeDescription: 'We sent a 6-digit code by SMS. It may take a few seconds to arrive.',
+  },
+} as const;
+
 function SignInFlow({ onDone }: { onDone: (user: SessionUser) => void }) {
-  const [step, setStep] = useState<Step>({ name: 'phone' });
-  const [lastPhone, setLastPhone] = useState('');
+  const [step, setStep] = useState<Step>({ name: 'identify' });
+  const [lastValue, setLastValue] = useState('');
+  const copy = COPY[SIGN_IN_METHOD];
+
+  const toCode = (identity: SignInIdentity, value: string, resendAfterSec: number) => {
+    setLastValue(value);
+    setStep({ name: 'code', identity, resendAfterSec });
+  };
 
   return (
     <div className="grid gap-6">
       <DialogHeader>
         <p className="text-xs font-semibold tracking-[0.08em] text-accent-foreground uppercase">Pahadi Khatki</p>
-        <DialogTitle>{step.name === 'phone' ? 'Sign in with your mobile number' : 'Enter your code'}</DialogTitle>
-        <DialogDescription>
-          {step.name === 'phone'
-            ? 'Track your orders and check out faster next time.'
-            : 'We sent a 6-digit code by SMS. It may take a few seconds to arrive.'}
-        </DialogDescription>
+        <DialogTitle>{step.name === 'identify' ? copy.title : 'Enter your code'}</DialogTitle>
+        <DialogDescription>{step.name === 'identify' ? copy.description : copy.codeDescription}</DialogDescription>
       </DialogHeader>
 
-      {step.name === 'phone' ? (
-        <PhoneStep
-          initialPhone={lastPhone}
-          onSent={(phone, resendAfterSec) => {
-            setLastPhone(phone);
-            setStep({ name: 'otp', phone, resendAfterSec });
-          }}
-        />
+      {step.name === 'identify' ? (
+        SIGN_IN_METHOD === 'email' ? (
+          <EmailStep initialEmail={lastValue} onSent={(email, sec) => toCode({ kind: 'email', email }, email, sec)} />
+        ) : (
+          <PhoneStep initialPhone={lastValue} onSent={(phone, sec) => toCode({ kind: 'phone', phone }, phone, sec)} />
+        )
       ) : (
         <OtpStep
-          key={step.phone}
-          phone={step.phone}
+          key={step.identity.kind === 'email' ? step.identity.email : step.identity.phone}
+          identity={step.identity}
           resendAfterSec={step.resendAfterSec}
-          onChangeNumber={() => setStep({ name: 'phone' })}
+          onChangeIdentity={() => setStep({ name: 'identify' })}
           onVerified={onDone}
         />
       )}

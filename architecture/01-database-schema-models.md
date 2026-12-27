@@ -123,6 +123,7 @@ settings · webhook_events · invoice_sequences · admin_audit_log · push_subsc
 | `0007_performance_indexes.sql` | indexes only (orders created/confirmed/location+status, webhook errors, notifications recipient, expenses open/settlement) — D-57 e | Phase 10 |
 | `0008_demo_catalog.sql` | `demo_catalog_products`: optional development-fixture ownership and `cleared_at`; clear hides demos while preserving order references and append-only inventory/audit history. No fixture data is inserted by migration. | Development tooling |
 | `0009_waitlist.sql` | `waitlist_entries` — pre-launch waitlist from `/coming-soon` (phone and/or e-mail, explicit consent, IP stored only as HMAC) — D-64 g | Audit fixes (2026-11-03) |
+| `0010_orders_customer_email_index.sql` | index only: `idx_orders_customer_email` (partial, `customer_email IS NOT NULL`) — My Orders / ownership match guest orders by the e-mail an e-mail-OTP session verified — D-66 | E-mail OTP login (2026-11-23) |
 | *v2 backlog* | `coupons`, `reviews`, `carts` (abandoned cart), `ndr_actions`, COD fields | Post-launch |
 
 ---
@@ -405,7 +406,7 @@ CREATE TABLE orders (
   user_id                 UUID REFERENCES users(id),            -- NULL = guest checkout (D-18)
   customer_name           VARCHAR(120) NOT NULL,
   customer_phone          VARCHAR(15) NOT NULL CHECK (customer_phone ~ '^\+91[6-9][0-9]{9}$'),
-  customer_email          CITEXT,
+  customer_email          CITEXT,                               -- required by the checkout API since D-66 (column stays NULLable for older rows)
   shipping_address        JSONB NOT NULL,                       -- immutable snapshot (AddressSchema)
   whatsapp_opt_in         BOOLEAN NOT NULL DEFAULT FALSE,       -- checkout consent (Phase 8, DPDP); false → SMS for critical only
   whatsapp_opt_in_at      TIMESTAMPTZ,
@@ -438,6 +439,7 @@ CREATE TABLE orders (
 CREATE INDEX idx_orders_status_created ON orders(status, created_at DESC);
 CREATE INDEX idx_orders_user           ON orders(user_id, created_at DESC) WHERE user_id IS NOT NULL;
 CREATE INDEX idx_orders_phone          ON orders(customer_phone);
+-- 0010 (D-66): CREATE INDEX idx_orders_customer_email ON orders(customer_email) WHERE customer_email IS NOT NULL;
 CREATE INDEX idx_orders_pending_expiry ON orders(reservation_expires_at) WHERE status = 'PENDING_PAYMENT';
 CREATE INDEX idx_orders_ops_issue      ON orders(created_at) WHERE ops_issue IS NOT NULL;
 CREATE TRIGGER trg_orders_updated_at BEFORE UPDATE ON orders FOR EACH ROW EXECUTE FUNCTION set_updated_at();

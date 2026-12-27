@@ -68,8 +68,9 @@ export interface MyOrderRow {
 }
 
 /**
- * The customer's orders: placed while signed in (user_id) or as a guest with the phone they have
- * since verified by OTP (D-18). Unpaid / expired checkout attempts are not orders to the customer.
+ * The customer's orders: placed while signed in (user_id) or as a guest with the phone (D-55 d) or
+ * e-mail (D-66) they have since verified by OTP — e-mail only for CUSTOMER accounts (staff e-mails
+ * aren't OTP-verified). Unpaid / expired checkout attempts are not orders to the customer.
  */
 export async function listMyOrders(
   q: Queryable,
@@ -78,13 +79,15 @@ export async function listMyOrders(
   pageSize: number,
 ): Promise<MyOrderRow[]> {
   const { rows } = await q.query<MyOrderRow>(
-    `WITH me AS (SELECT phone FROM users WHERE id = $1)
+    `WITH me AS (SELECT phone, CASE WHEN role = 'CUSTOMER' THEN email END AS email FROM users WHERE id = $1)
      SELECT o.order_code, o.status, o.payment_status, o.total_paise, o.created_at,
             (SELECT COALESCE(SUM(quantity), 0)::int FROM order_items WHERE order_id = o.id) AS item_count,
             (SELECT title FROM order_items WHERE order_id = o.id ORDER BY product_id, id LIMIT 1) AS first_item_title,
             count(*) OVER ()::int AS total
        FROM orders o, me
-      WHERE (o.user_id = $1 OR (me.phone IS NOT NULL AND o.customer_phone = me.phone))
+      WHERE (o.user_id = $1
+             OR (me.phone IS NOT NULL AND o.customer_phone = me.phone)
+             OR (me.email IS NOT NULL AND o.customer_email = me.email))
         AND o.status NOT IN ('PENDING_PAYMENT', 'EXPIRED')
       ORDER BY o.created_at DESC, o.id
       LIMIT $2 OFFSET $3`,

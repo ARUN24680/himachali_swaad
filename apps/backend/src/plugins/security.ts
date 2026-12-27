@@ -4,9 +4,11 @@ import rateLimit from '@fastify/rate-limit';
 import type { FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import { AppError } from '../utils/app-error';
+import type { OriginMatcher } from '../utils/origin-policy';
 
 export interface SecurityOptions {
-  origins: string[];
+  /** Shared with the CSRF Origin check (utils/origin-policy.ts). */
+  isAllowedOrigin: OriginMatcher;
   redis: Redis;
   /** Global default (architecture/02 §9: 300 / min per user/IP). Stricter limits are set per route. */
   rateLimitMax: number;
@@ -34,7 +36,7 @@ export async function registerSecurity(app: FastifyInstance, opts: SecurityOptio
   });
 
   await app.register(cors, {
-    origin: opts.origins,
+    origin: (origin, cb) => cb(null, opts.isAllowedOrigin(origin)),
     credentials: true, // httpOnly cookie sessions (D-20)
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     exposedHeaders: ['x-request-id', 'retry-after', 'content-disposition'],

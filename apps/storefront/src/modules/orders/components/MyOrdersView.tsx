@@ -11,28 +11,28 @@ import { isApiError } from '@/lib/api-client';
 import { orderStatusLabel } from '../lib/labels';
 import { formatDay } from '@/modules/tracking';
 import { MY_ORDERS_PAGE_SIZE, useMyOrders } from '../hooks/useMyOrders';
-import { AccountGate, SignedOutState } from '@/modules/account';
+import { AccountGate, SignedOutState, signedInLabel } from '@/modules/account';
 
 function Frame({ children }: { children: ReactNode }) {
   return <div className="mx-auto grid w-full max-w-4xl gap-6 px-4 pt-8 pb-16 md:px-8 lg:pt-12">{children}</div>;
 }
 
-function Heading({ phone }: { phone?: string | null }) {
+function Heading({ account }: { account?: string | null }) {
   return (
     <header className="grid gap-2">
       <p className="text-xs font-semibold tracking-[0.14em] text-accent-foreground uppercase">Your account</p>
       <h1 className="font-serif text-4xl leading-[1.1] font-medium text-foreground md:text-5xl">My orders</h1>
-      {phone && (
+      {account && (
         <p className="text-pretty text-muted-foreground">
-          Orders placed with <span className="font-medium text-foreground tabular-nums">{phone}</span> — guest checkouts
-          included.
+          Orders placed with <span className="font-medium break-all text-foreground tabular-nums">{account}</span> —
+          guest checkouts included.
         </p>
       )}
     </header>
   );
 }
 
-/** /account/orders (Phase 8 §8.3, D-18): paginated list for OTP-signed-in customers. */
+/** /account/orders (Phase 8 §8.3, D-18): paginated list for signed-in customers. */
 export function MyOrdersView({ page }: { page: number }) {
   return (
     <Frame>
@@ -46,7 +46,7 @@ export function MyOrdersView({ page }: { page: number }) {
       >
         {(user) => (
           <>
-            <Heading phone={user.phoneMasked?.replace(/^\+91/, '+91 ')} />
+            <Heading account={signedInLabel(user)} />
             <OrdersList page={page} />
           </>
         )}

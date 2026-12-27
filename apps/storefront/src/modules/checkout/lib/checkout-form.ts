@@ -1,5 +1,6 @@
 import type { CreateOrderRequest } from '@pk/shared';
 import { PHONE_REGEX, PINCODE_REGEX } from '@pk/shared/patterns';
+import { isValidEmail, normaliseEmail } from '@/lib/email';
 import type { CartItem } from '@/modules/cart';
 
 /**
@@ -58,8 +59,6 @@ export const EMPTY_FORM: CheckoutFormValues = {
   saveAddress: false,
 };
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 export function validateCheckout(v: CheckoutFormValues): FieldErrors {
   const e: FieldErrors = {};
   const len = (s: string) => s.trim().length;
@@ -67,7 +66,10 @@ export function validateCheckout(v: CheckoutFormValues): FieldErrors {
   else if (len(v.fullName) > 120) e.fullName = 'Name is too long';
   if (!PHONE_REGEX.test(`+91${v.phoneDigits}`))
     e.phone = v.phoneDigits.length < 10 ? 'Enter your 10-digit mobile number' : 'Enter a valid Indian mobile number';
-  if (v.email.trim() && (!EMAIL_REGEX.test(v.email.trim()) || len(v.email) > 254)) e.email = 'Enter a valid email';
+  // Required since 2026-11-23: order confirmation, invoice and e-mail sign-in all use it
+  const email = normaliseEmail(v.email);
+  if (!email) e.email = 'Enter your email — we send your order confirmation and invoice there';
+  else if (!isValidEmail(email)) e.email = 'Enter a valid email address, like name@example.com';
   if (!PINCODE_REGEX.test(v.pincode)) e.pincode = 'Enter a valid 6-digit pincode';
   if (len(v.line1) < 3) e.line1 = 'Enter house no. and street';
   else if (len(v.line1) > 200) e.line1 = 'Keep this under 200 characters';
@@ -84,7 +86,7 @@ const opt = (s: string) => (s.trim() ? s.trim() : undefined);
 export function toCreateOrderRequest(v: CheckoutFormValues, items: CartItem[], loggedIn: boolean): CreateOrderRequest {
   return {
     items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
-    customer: { fullName: v.fullName.trim(), phone: `+91${v.phoneDigits}`, email: opt(v.email) },
+    customer: { fullName: v.fullName.trim(), phone: `+91${v.phoneDigits}`, email: normaliseEmail(v.email) },
     shippingAddress: {
       line1: v.line1.trim(),
       line2: opt(v.line2),

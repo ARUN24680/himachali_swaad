@@ -52,7 +52,13 @@ export function ContactSection({
             required
           />
         </FormField>
-        <FormField id={email} label="Email" optional error={errors.email} hint="For your tax invoice.">
+        <FormField
+          id={email}
+          label="Email"
+          required
+          error={errors.email}
+          hint="For your order confirmation and tax invoice. Use it to sign in and see your orders."
+        >
           <Input
             {...fieldAria(email, errors.email, true)}
             type="email"
@@ -61,7 +67,10 @@ export function ContactSection({
             autoComplete="email"
             value={values.email}
             onChange={(e) => set('email', e.target.value)}
+            autoCapitalize="none"
+            spellCheck={false}
             maxLength={254}
+            required
           />
         </FormField>
       </div>

@@ -12,3 +12,14 @@ export function maskPhone(phone: string | null): string | null {
   if (!phone) return null;
   return `${phone.slice(0, 3)}******${phone.slice(-4)}`;
 }
+
+/** Trim + lower-case: the one e-mail normalisation (email OTP keys, users.email, checkout, D-66). */
+export const normaliseEmail = (email: string): string => email.trim().toLowerCase();
+
+/** asha.thakur@gmail.com → a***@gmail.com — for logs and UI hints; never log the full address. */
+export function maskEmail(email: string | null): string | null {
+  if (!email) return null;
+  const at = email.lastIndexOf('@');
+  if (at < 1) return '***';
+  return `${email.slice(0, 1)}***${email.slice(at)}`;
+}

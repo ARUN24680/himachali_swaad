@@ -36,8 +36,8 @@ export const termsOfService: LegalDoc = {
         <ul>
           <li>You must be 18 or older to place an order.</li>
           <li>
-            You can buy as a guest; signing in with an OTP is optional and only needed to see your order history and
-            saved addresses.
+            You can buy as a guest; signing in with an email code is optional and only needed to see your order history
+            and saved addresses.
           </li>
           <li>Please give accurate contact and delivery details — we use them to deliver your order.</li>
         </ul>

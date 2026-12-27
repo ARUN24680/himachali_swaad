@@ -117,3 +117,35 @@ test('network failure offers a retry', async ({ page }) => {
   await expect(page.getByTestId('waitlist-error')).toBeVisible();
   await expect(page.getByTestId('waitlist-form').getByRole('button', { name: 'Try again' })).toBeEnabled();
 });
+
+test('contact block shows the published seller facts with working links, and nothing pending', async ({ page }) => {
+  await page.goto('/coming-soon');
+  await expect(page.getByTestId('waitlist-form')).toBeVisible();
+  const block = page.getByTestId('teaser-contact');
+  test.skip((await block.count()) === 0, 'NEXT_PUBLIC_SELLER_* is not set on this server');
+
+  await expect(block.getByRole('heading', { name: 'Where to find us.' })).toBeVisible();
+  await expect(block.getByTestId('teaser-contact-address')).toContainText('Nagrota Surian');
+  await expect(block.getByTestId('teaser-contact-fssai')).toHaveText(/^FSSAI Lic\. No\. \d{14}$/);
+  await expect(block.getByText(/\d:\d\d (AM|PM)/)).toBeVisible();
+
+  const phone = block.locator('a[href^="tel:"]');
+  await expect(phone).toHaveAttribute('href', /^tel:\+91\d{10}$/);
+  const dialled = (await phone.getAttribute('href'))!.replace('tel:', '');
+  expect((await phone.innerText()).replace(/\s/g, '')).toBe(dialled);
+  await expect(block.locator('a[href^="https://wa.me/"]')).toHaveAttribute(
+    'href',
+    /^https:\/\/wa\.me\/91\d{10}\?text=/,
+  );
+  const email = block.locator('a[href^="mailto:"]');
+  await expect(email).toHaveAttribute('href', `mailto:${(await email.innerText()).trim()}`);
+
+  // Unset facts are left out, and nothing points into the store (404 while locked, D-61).
+  await expect(block).not.toContainText(/pending/i);
+  await expect(block.locator('a[href^="/"]')).toHaveCount(0);
+
+  for (const link of await block.getByRole('link').all()) {
+    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await expectNoHorizontalOverflow(page);
+});

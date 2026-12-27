@@ -54,7 +54,7 @@ const headers = (extra = {}) => ({
 export function buy() {
   const body = {
     items: [{ productId: PRODUCT_ID, quantity: 1 }],
-    customer: { fullName: 'Load Tester', phone: phone() },
+    customer: { fullName: 'Load Tester', phone: phone(), email: 'load-tester@example.com' },
     shippingAddress: { line1: '12 Mall Road', city: 'Kullu', state: 'Himachal Pradesh', pincode: '175101' },
     consent: { orderUpdates: true, whatsappOptIn: false },
   };
