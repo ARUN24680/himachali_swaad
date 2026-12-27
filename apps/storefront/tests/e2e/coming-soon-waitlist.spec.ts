@@ -140,6 +140,15 @@ test('contact block shows the published seller facts with working links, and not
   const email = block.locator('a[href^="mailto:"]');
   await expect(email).toHaveAttribute('href', `mailto:${(await email.innerText()).trim()}`);
 
+  // Instagram is spelled out as the handle taken from its URL, once.
+  const instagram = block.locator('a[href*="instagram.com"]');
+  await expect(instagram).toHaveCount(1);
+  await expect(instagram).toBeVisible();
+  await expect(instagram).toHaveText('@pahadi_khatki');
+  await expect(instagram).toHaveAttribute('href', 'https://www.instagram.com/pahadi_khatki/');
+  await expect(instagram).toHaveAttribute('target', '_blank');
+  await expect(instagram).toHaveAttribute('rel', 'noopener noreferrer');
+
   // Unset facts are left out, and nothing points into the store (404 while locked, D-61).
   await expect(block).not.toContainText(/pending/i);
   await expect(block.locator('a[href^="/"]')).toHaveCount(0);

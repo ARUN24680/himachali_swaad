@@ -1,17 +1,23 @@
 import { Camera, Clock, Mail, MapPin, MessageCircle, Phone, PlaySquare, ShieldCheck, ThumbsUp } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { publishedSocialLinks, seller, type SocialNetwork } from '@/config/site';
+import { publishedSocialLinks, seller, social, type SocialNetwork } from '@/config/site';
 import { whatsappChatHref } from '@/lib/whatsapp';
 import { TEASER_WHATSAPP_MESSAGE } from './StayInTouch';
 
-const SOCIAL: Record<SocialNetwork, { label: string; icon: ReactNode }> = {
-  instagram: { label: 'Instagram', icon: <Camera /> },
+/** Networks shown as icons; Instagram gets its own row with the handle spelled out. */
+const SOCIAL: Record<Exclude<SocialNetwork, 'instagram'>, { label: string; icon: ReactNode }> = {
   facebook: { label: 'Facebook', icon: <ThumbsUp /> },
   youtube: { label: 'YouTube', icon: <PlaySquare /> },
 };
 
 const linkCls =
   'inline-flex min-h-11 min-w-0 items-center rounded-sm underline-offset-4 outline-none transition-colors hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-primary';
+
+/** "@handle" from a profile URL, or "Instagram" when the URL is not a plain profile link. */
+function instagramLabel(url: string): string {
+  const handle = /^https:\/\/[^/]+\/@?([\w.]+)\/?(?:[?#].*)?$/.exec(url)?.[1];
+  return handle ? `@${handle}` : 'Instagram';
+}
 
 /**
  * Who is behind the teaser and how to reach them (owner's request, 2026-12-28). Every fact comes from
@@ -21,8 +27,11 @@ const linkCls =
 export function ContactDetails() {
   const { address, phone, email, supportHours, fssaiLicenseNo } = seller;
   const whatsapp = whatsappChatHref(TEASER_WHATSAPP_MESSAGE);
-  const socials = publishedSocialLinks();
-  const hasContact = Boolean(phone || whatsapp || email || supportHours);
+  const { instagram } = social;
+  const socials = publishedSocialLinks().flatMap(([network, url]) =>
+    network === 'instagram' ? [] : [{ url, ...SOCIAL[network] }],
+  );
+  const hasContact = Boolean(phone || whatsapp || email || instagram || supportHours);
   if (!address && !hasContact && !fssaiLicenseNo && socials.length === 0) return null;
 
   return (
@@ -71,6 +80,13 @@ export function ContactDetails() {
                   </a>
                 </Row>
               )}
+              {instagram && (
+                <Row icon={<Camera />} label="Instagram">
+                  <a href={instagram} target="_blank" rel="noopener noreferrer" className={linkCls}>
+                    <span className="min-w-0 wrap-break-word">{instagramLabel(instagram)}</span>
+                  </a>
+                </Row>
+              )}
               {supportHours && (
                 <Row icon={<Clock />} label="Support hours">
                   {supportHours}
@@ -95,16 +111,16 @@ export function ContactDetails() {
             )}
             {socials.length > 0 && (
               <ul className="flex flex-wrap gap-2">
-                {socials.map(([network, url]) => (
-                  <li key={network}>
+                {socials.map(({ url, label, icon }) => (
+                  <li key={url}>
                     <a
                       href={url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label={`Follow us on ${SOCIAL[network].label}`}
+                      aria-label={`Follow us on ${label}`}
                       className="inline-flex size-11 items-center justify-center rounded-full border border-secondary-foreground/25 transition-colors outline-none hover:border-primary hover:text-primary focus-visible:ring-2 focus-visible:ring-primary [&_svg]:size-5"
                     >
-                      {SOCIAL[network].icon}
+                      {icon}
                     </a>
                   </li>
                 ))}
