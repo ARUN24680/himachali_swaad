@@ -15,6 +15,7 @@ export const TEASER_WHATSAPP_MESSAGE = 'Hi! I saw the coming-soon page and would
 export function StayInTouch() {
   const wa = whatsappChatHref(TEASER_WHATSAPP_MESSAGE);
   const email = seller.email;
+  const waitlistEnabled = process.env.NEXT_PUBLIC_WAITLIST_ENABLED !== 'false';
   const channelCls =
     'inline-flex min-h-12 items-center justify-center gap-2 rounded-md border border-secondary-foreground/25 bg-secondary-foreground/5 px-5 text-sm font-semibold text-secondary-foreground outline-none backdrop-blur-sm transition-colors hover:border-primary/60 hover:bg-secondary-foreground/10 focus-visible:ring-2 focus-visible:ring-primary';
 
@@ -37,18 +38,27 @@ export function StayInTouch() {
             <span className="block text-primary italic">before anyone else.</span>
           </h2>
           <p className="mx-auto max-w-md text-sm leading-relaxed text-pretty text-secondary-foreground/80 md:text-base">
-            Leave a number or an e-mail and we will send exactly one message on the day it opens. Nothing before,
-            nothing after.
+            {waitlistEnabled
+              ? 'Leave a number or an e-mail and we will send exactly one message on the day it opens. Nothing before, nothing after.'
+              : 'Reach out on WhatsApp or e-mail and we will let you know the day we open.'}
           </p>
         </div>
 
-        <WaitlistForm source="coming-soon" />
+        {waitlistEnabled && <WaitlistForm source="coming-soon" />}
 
         {(wa || email) && (
-          <div className="grid gap-3 border-t border-secondary-foreground/10 pt-6 text-center">
-            <p className="text-xs font-semibold tracking-[0.18em] text-secondary-foreground/80 uppercase">
-              Or just say hello
-            </p>
+          <div
+            className={
+              waitlistEnabled
+                ? 'grid gap-3 border-t border-secondary-foreground/10 pt-6 text-center'
+                : 'grid gap-3 text-center'
+            }
+          >
+            {waitlistEnabled && (
+              <p className="text-xs font-semibold tracking-[0.18em] text-secondary-foreground/80 uppercase">
+                Or just say hello
+              </p>
+            )}
             <div className="flex flex-col justify-center gap-3 sm:flex-row">
               {wa && (
                 <a
